@@ -3,6 +3,9 @@ from decouple import config
 from binance.client import Client
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from datetime import datetime
+import time
+
 API_KEY = config("API_KEY")
 API_SECRET = config("API_SECRET")
 USD = "USDC"
@@ -69,33 +72,51 @@ def analizar_moneda(symbol):
         return None
         #pass
 
-#Paso 2. Ejecutar muchas consultas en paralelo
+def ejecutar_analisis():
+    #Paso 2. Ejecutar muchas consultas en paralelo
 
-resultados = []
+    resultados = []
 
-with ThreadPoolExecutor(max_workers=20) as executor:
+    with ThreadPoolExecutor(max_workers=20) as executor:
 
-    futures = {
-        executor.submit(analizar_moneda, symbol): symbol
-        for symbol in symbols
-    }
+        futures = {
+            executor.submit(analizar_moneda, symbol): symbol
+            for symbol in symbols
+        }
 
-    for future in as_completed(futures):
+        for future in as_completed(futures):
 
-        resultado = future.result()
+            resultado = future.result()
 
-        if resultado:
-            resultados.append(resultado)
-            
-#Paso 3. Filtrar oportunidades
+            if resultado:
+                resultados.append(resultado)
+                
+    #Paso 3. Filtrar oportunidades
 
-resultados.sort(key=lambda x: x["change"], reverse=True)
+    resultados.sort(key=lambda x: x["change"], reverse=True)
 
-for r in resultados[:20]:
-    print(
-        f"{r['symbol']:15}"
-        f"{r['change']:7.2f}%   "
-        f"Vol:{r['volume']:.0f} "
-        f"{r['breakout']}"
+    for r in resultados[:20]:
+        print(
+            f"{r['symbol']:15}"
+            f"{r['change']:7.2f}%   "
+            f"Vol:{r['volume']:.0f} "
+            f"{r['breakout']}"
+        )
+    
+while True:
+
+    ahora = datetime.now()
+
+    segundos_restantes = (
+        (5 - ahora.minute % 5) * 60
+        - ahora.second
+        - ahora.microsecond / 1_000_000
     )
+
+    if segundos_restantes <= 0:
+        segundos_restantes += 300
+
+    time.sleep(segundos_restantes + 1)
+
+    ejecutar_analisis()
     
