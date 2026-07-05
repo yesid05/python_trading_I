@@ -2,6 +2,7 @@ import pandas as pd
 from decouple import config
 from binance.client import Client
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from binance import ThreadedWebsocketManager
 
 from datetime import datetime
 import time
@@ -25,6 +26,14 @@ for s in exchange_info["symbols"]:
 
 print(f"Total de pares disponibles: {len(symbols)}")
 print(symbols[:20])
+
+
+streams = [
+    f"{symbol.lower()}@kline_5m"
+    for symbol in symbols
+]
+
+print(f"Streams: {len(streams)}")
 
 #Paso 1. Crear una función que analice un símbolo
 
@@ -103,20 +112,50 @@ def ejecutar_analisis():
             f"{r['breakout']}"
         )
     
-while True:
-
-    ahora = datetime.now()
-
-    segundos_restantes = (
-        (5 - ahora.minute % 5) * 60
-        - ahora.second
-        - ahora.microsecond / 1_000_000
+def procesar(msg):
+    data = msg["data"]
+    kline = data["k"]
+    # La vela aún no ha cerrado
+    if not kline["x"]:
+        return
+    symbol = data["s"]
+    open_price = float(kline["o"])
+    high = float(kline["h"])
+    low = float(kline["l"])
+    close = float(kline["c"])
+    volume = float(kline["v"])
+    print(
+        f"{symbol} "
+        f"O:{open_price} "
+        f"H:{high} "
+        f"L:{low} "
+        f"C:{close} "
+        f"V:{volume}"
     )
+    # Ejecutar estrategia
+    
+    resultados = []
+    
+    resultados.append(analizar_moneda(symbol))
+    
+    resultados.sort(key=lambda x: x["change"], reverse=True)
 
-    if segundos_restantes <= 0:
-        segundos_restantes += 300
+    for r in resultados[:20]:
+        print(
+            f"{r['symbol']:15}"
+            f"{r['change']:7.2f}%   "
+            f"Vol:{r['volume']:.0f} "
+            f"{r['breakout']}"
+        )
 
-    time.sleep(segundos_restantes + 1)
-
-    ejecutar_analisis()
+twm = ThreadedWebsocketManager(
+    api_key=API_KEY,
+    api_secret=API_SECRET
+)
+twm.start()
+twm.start_multiplex_socket(
+    callback=procesar,
+    streams=streams
+)
+twm.join()
     
