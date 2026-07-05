@@ -1,3 +1,4 @@
+import pandas as pd
 from decouple import config
 from binance.client import Client
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -34,15 +35,27 @@ def analizar_moneda(symbol):
             limit=12
         )
 
-        precio_inicial = float(klines[0][1])      # Open primera vela
-        precio_actual = float(klines[-1][4])      # Close última vela
+        columnas = [
+        "open_time", "open", "high", "low", "close", "volume",
+        "close_time", "quote_asset_volume", "num_trades",
+        "taker_buy_base", "taker_buy_quote", "ignore"
+        ]
+
+        df = pd.DataFrame(klines, columns=columnas)
+
+        # Convertir columnas numéricas
+        columnas_numericas = ["open", "high", "low", "close", "volume"]
+        df[columnas_numericas] = df[columnas_numericas].astype(float)
+
+        precio_inicial = df.iloc[0]["open"]
+        precio_actual = df.iloc[-1]["close"]
 
         cambio = ((precio_actual - precio_inicial) / precio_inicial) * 100
 
-        volumen = sum(float(k[5]) for k in klines)
-        
-        ultimo_close = float(klines[-1][4])
-        maximo_anterior = max(float(k[2]) for k in klines[:-1])
+        volumen = df["volume"].sum()
+
+        ultimo_close = df.iloc[-1]["close"]
+        maximo_anterior = df.iloc[:-1]["high"].max()
 
         return {
             "symbol": symbol,
