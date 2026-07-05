@@ -1,5 +1,6 @@
 from decouple import config
 from binance.client import Client
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 API_KEY = config("API_KEY")
 API_SECRET = config("API_SECRET")
@@ -17,9 +18,9 @@ usd_pairs = [
     if t["symbol"].endswith("USDC")
 ]
 
-resultados = []
+#Paso 1. Crear una función que analice un símbolo
 
-for symbol in usd_pairs:
+def analizar_moneda(symbol):
 
     try:
         # 12 velas de 5 minutos = 1 hora
@@ -35,23 +36,48 @@ for symbol in usd_pairs:
         cambio = ((precio_actual - precio_inicial) / precio_inicial) * 100
 
         volumen = sum(float(k[5]) for k in klines)
+        
+        ultimo_close = float(klines[-1][4])
+        maximo_anterior = max(float(k[2]) for k in klines[:-1])
 
-        resultados.append({
+        return {
             "symbol": symbol,
             "change": cambio,
-            "volume": volumen
-        })
+            "volume": volumen,
+            "breakout": ultimo_close > maximo_anterior
+        }
 
     except Exception as e:
         print("Error:", e.with_traceback())
+        return None
         #pass
 
-# Ordenar por mayor subida
+#Paso 2. Ejecutar muchas consultas en paralelo
+
+resultados = []
+
+with ThreadPoolExecutor(max_workers=20) as executor:
+
+    futures = {
+        executor.submit(analizar_moneda, symbol): symbol
+        for symbol in usd_pairs
+    }
+
+    for future in as_completed(futures):
+
+        resultado = future.result()
+
+        if resultado:
+            resultados.append(resultado)
+            
+#Paso 3. Filtrar oportunidades
+
 resultados.sort(key=lambda x: x["change"], reverse=True)
 
 for r in resultados[:20]:
     print(
         f"{r['symbol']:15}"
         f"{r['change']:7.2f}%   "
-        f"Vol:{r['volume']:.0f}"
+        f"Vol:{r['volume']:.0f} "
+        f"{r['breakout']}"
     )
