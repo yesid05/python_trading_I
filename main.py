@@ -12,44 +12,46 @@ tickers = client.get_ticker()
 
 # Filtrar solo pares contra USDC (opcional)
 usd_pairs = [
-    t for t in tickers
-    if t["symbol"].endswith(USD)
+    t["symbol"]
+    for t in tickers
+    if t["symbol"].endswith("USDC")
 ]
 
-# Ordenar por mayor porcentaje de subida
-top_gainers = sorted(
-    usd_pairs,
-    key=lambda x: float(x["priceChangePercent"]),
-    reverse=True
-)
+resultados = []
 
-# Mostrar los 10 primeros
-for coin in top_gainers[:10]:
+for symbol in usd_pairs:
+
+    try:
+        # 12 velas de 5 minutos = 1 hora
+        klines = client.get_klines(
+            symbol=symbol,
+            interval=Client.KLINE_INTERVAL_5MINUTE,
+            limit=12
+        )
+
+        precio_inicial = float(klines[0][1])      # Open primera vela
+        precio_actual = float(klines[-1][4])      # Close última vela
+
+        cambio = ((precio_actual - precio_inicial) / precio_inicial) * 100
+
+        volumen = sum(float(k[5]) for k in klines)
+
+        resultados.append({
+            "symbol": symbol,
+            "change": cambio,
+            "volume": volumen
+        })
+
+    except Exception as e:
+        print("Error:", e.with_traceback())
+        #pass
+
+# Ordenar por mayor subida
+resultados.sort(key=lambda x: x["change"], reverse=True)
+
+for r in resultados[:20]:
     print(
-        f"{coin['symbol']}: "
-        f"{coin['priceChangePercent']}% | "
-        f"Precio: {coin['lastPrice']}"
+        f"{r['symbol']:15}"
+        f"{r['change']:7.2f}%   "
+        f"Vol:{r['volume']:.0f}"
     )
-
-#Ignorar pares 
-stablecoins = {"USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI"}
-
-top_gainers = []
-
-for t in tickers:
-    symbol = t["symbol"]
-
-    if not symbol.endswith("USDT"):
-        continue
-
-    base = symbol[:-4]  # Quita "USDT"
-
-    if base in stablecoins:
-        continue
-
-    top_gainers.append(t)
-
-top_gainers.sort(
-    key=lambda x: float(x["priceChangePercent"]),
-    reverse=True
-)
