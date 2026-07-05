@@ -8,15 +8,19 @@ USD = "USDC"
 
 client = Client(API_KEY, API_SECRET)
 
-# Obtiene estadísticas de todos los pares
-tickers = client.get_ticker()
+#Obtener la lista de simbolos
+exchange_info = client.get_exchange_info()
 
-# Filtrar solo pares contra USDC (opcional)
-usd_pairs = [
-    t["symbol"]
-    for t in tickers
-    if t["symbol"].endswith("USDC")
-]
+symbols = []
+
+#Lista de simbolos disponibles
+for s in exchange_info["symbols"]:
+
+    if s["status"] == "TRADING" and s["quoteAsset"] == USD:
+        symbols.append(s["symbol"])
+
+print(f"Total de pares disponibles: {len(symbols)}")
+print(symbols[:20])
 
 #Paso 1. Crear una función que analice un símbolo
 
@@ -60,7 +64,7 @@ with ThreadPoolExecutor(max_workers=20) as executor:
 
     futures = {
         executor.submit(analizar_moneda, symbol): symbol
-        for symbol in usd_pairs
+        for symbol in symbols
     }
 
     for future in as_completed(futures):
@@ -81,3 +85,4 @@ for r in resultados[:20]:
         f"Vol:{r['volume']:.0f} "
         f"{r['breakout']}"
     )
+    
