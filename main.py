@@ -3,6 +3,9 @@ from decouple import config
 from binance.client import Client
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from binance import ThreadedWebsocketManager
+from threading import Event
+from threading import Lock
+from ta.trend import MACD
 
 from datetime import datetime
 import time
@@ -10,6 +13,14 @@ import time
 API_KEY = config("API_KEY")
 API_SECRET = config("API_SECRET")
 USD = "USDC"
+
+hay_espacio = Event()
+hay_espacio.set()
+
+symbols_lock = Lock()
+
+conn_key = None
+symbolsSet = set()
 
 client = Client(API_KEY, API_SECRET)
 
@@ -27,13 +38,22 @@ for s in exchange_info["symbols"]:
 print(f"Total de pares disponibles: {len(symbols)}")
 print(symbols[:20])
 
+def esperar_hasta_el_siguiente_5m():
 
-streams = [
-    f"{symbol.lower()}@kline_5m"
-    for symbol in symbols
-]
+    ahora = datetime.now()
 
-print(f"Streams: {len(streams)}")
+    segundos_restantes = (
+        (5 - ahora.minute % 5) * 60
+        - ahora.second
+        - ahora.microsecond / 1_000_000
+    )
+
+    if segundos_restantes <= 0:
+        segundos_restantes += 300
+
+    print(f"Esperando {segundos_restantes:.2f} segundos...")
+
+    time.sleep(segundos_restantes + 1)
 
 #Paso 1. Crear una función que analice un símbolo
 
@@ -68,12 +88,18 @@ def analizar_moneda(symbol):
 
         ultimo_close = df.iloc[-1]["close"]
         maximo_anterior = df.iloc[:-1]["high"].max()
+        
+        # Ignorar la vela actual y quedarse con las últimas 3 cerradas
+        ultimas_3 = klines[-4:-1]
+        # Verificar si todas son verdes
+        todas_verdes = all(float(k[4]) > float(k[1]) for k in ultimas_3)
 
         return {
             "symbol": symbol,
             "change": cambio,
             "volume": volumen,
-            "breakout": ultimo_close > maximo_anterior
+            "breakout": ultimo_close > maximo_anterior,
+            "green": todas_verdes
         }
 
     except Exception as e:
@@ -81,7 +107,9 @@ def analizar_moneda(symbol):
         return None
         #pass
 
-def ejecutar_analisis():
+
+
+def encontrar_oportunidades():
     #Paso 2. Ejecutar muchas consultas en paralelo
 
     resultados = []
@@ -103,15 +131,83 @@ def ejecutar_analisis():
     #Paso 3. Filtrar oportunidades
 
     resultados.sort(key=lambda x: x["change"], reverse=True)
-
-    for r in resultados[:20]:
-        print(
-            f"{r['symbol']:15}"
-            f"{r['change']:7.2f}%   "
-            f"Vol:{r['volume']:.0f} "
-            f"{r['breakout']}"
-        )
     
+    return resultados[:20]
+
+def actualizar_simbolos(oportunidades): 
+    
+    global symbolsSet
+
+    # Ya tengo 4 símbolos
+    if len(symbolsSet) >= 4:
+        return
+
+    cambio = False
+    
+    with symbols_lock:
+        
+        if len(symbolsSet) >= 4:
+            hay_espacio.clear() # Ya no hay espacio
+            return
+
+        for o in oportunidades:
+
+            if not o["green"]:
+                continue
+
+            symbol = o["symbol"]
+
+            if symbol not in symbolsSet:
+                symbolsSet.add(symbol)
+                cambio = True
+
+            if len(symbolsSet) == 4:
+                hay_espacio.clear() # Ya no hay espacio
+                break
+
+    if cambio:
+        restart_socket()
+    
+    
+    
+def add_symbol(symbol):
+    symbolsSet.add(symbol)
+    restart_socket()
+
+def remove_symbol(symbol):
+    cambio = False
+
+    with symbols_lock:
+        if symbol in symbolsSet:
+            symbolsSet.remove(symbol)
+            cambio = True
+            hay_espacio.set()
+
+    if cambio:
+        restart_socket()
+
+def restart_socket():
+    
+    global conn_key
+
+    with symbols_lock:
+        streams = [
+            f"{s.lower()}@kline_1m"
+            for s in symbolsSet
+        ]
+
+    if conn_key:
+        twm.stop_socket(conn_key)
+
+    if not streams:
+        conn_key = None
+        return
+
+    conn_key = twm.start_multiplex_socket(
+        callback=procesar,
+        streams=streams
+    )
+
 def procesar(msg):
     data = msg["data"]
     kline = data["k"]
@@ -132,30 +228,27 @@ def procesar(msg):
         f"C:{close} "
         f"V:{volume}"
     )
-    # Ejecutar estrategia
-    
-    resultados = []
-    
-    resultados.append(analizar_moneda(symbol))
-    
-    resultados.sort(key=lambda x: x["change"], reverse=True)
-
-    for r in resultados[:20]:
-        print(
-            f"{r['symbol']:15}"
-            f"{r['change']:7.2f}%   "
-            f"Vol:{r['volume']:.0f} "
-            f"{r['breakout']}"
-        )
+    print("=======================")
 
 twm = ThreadedWebsocketManager(
     api_key=API_KEY,
     api_secret=API_SECRET
 )
 twm.start()
-twm.start_multiplex_socket(
-    callback=procesar,
-    streams=streams
-)
-twm.join()
     
+def imprimir(oportunidades):
+    for o in oportunidades:
+        print(o)
+        print("======================")
+
+while True:
+    
+    hay_espacio.wait()
+
+    esperar_hasta_el_siguiente_5m()
+
+    oportunidades = encontrar_oportunidades()
+    
+    imprimir(oportunidades)
+    
+    actualizar_simbolos(oportunidades)
