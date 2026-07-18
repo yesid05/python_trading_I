@@ -39,17 +39,6 @@ client = Client(API_KEY, API_SECRET)
 #Obtener la lista de simbolos
 exchange_info = client.get_exchange_info()
 
-symbols = []
-
-#Lista de simbolos disponibles
-for s in exchange_info["symbols"]:
-
-    if s["status"] == "TRADING" and s["quoteAsset"] == USD:
-        symbols.append(s["symbol"])
-
-#print(f"Total de pares disponibles: {len(symbols)}")
-#print(symbols[:20])
-
 def esperar_hasta_el_siguiente_5m():
 
     ahora = datetime.now()
@@ -63,9 +52,42 @@ def esperar_hasta_el_siguiente_5m():
     if segundos_restantes <= 0:
         segundos_restantes += 300
 
-    #print(f"Esperando {segundos_restantes:.2f} segundos...")
+    print(f"Esperando {segundos_restantes:.2f} segundos...")
 
     time.sleep(segundos_restantes + 1)
+    
+def obtener_top20_monedas():
+        
+    tickers = client.get_ticker()
+
+    monedas = []
+
+    for t in tickers:
+
+        #Solo monedas usdc
+        if not t["symbol"].endswith("USDC"):
+            continue
+
+        #Solo sobreviven las que negociaron más de un millón de USDC.
+        if float(t["quoteVolume"]) < 1_000_000:
+            continue
+        
+        #Así eliminas monedas prácticamente planas.
+        #if float(t["priceChangePercent"]) < 3:
+            #continue
+
+        monedas.append({
+            "symbol": t["symbol"],
+            "change": float(t["priceChangePercent"]),
+            "volume": float(t["quoteVolume"])
+        })
+
+    monedas.sort(
+        key=lambda x: x["change"],
+        reverse=True
+    )
+    
+    return monedas[:20]
 
 #Paso 1. Crear una función que analice un símbolo
 
@@ -74,9 +96,9 @@ def analizar_moneda(symbol):
     try:
         # 12 velas de 5 minutos = 1 hora
         klines = client.get_klines(
-            symbol=symbol,
+            symbol=symbol["symbol"],
             interval=Client.KLINE_INTERVAL_5MINUTE,
-            limit=12
+            limit=4
         )
 
         columnas = [
@@ -90,16 +112,6 @@ def analizar_moneda(symbol):
         # Convertir columnas numéricas
         columnas_numericas = ["open", "high", "low", "close", "volume"]
         df[columnas_numericas] = df[columnas_numericas].astype(float)
-
-        precio_inicial = df.iloc[0]["open"]
-        precio_actual = df.iloc[-1]["close"]
-
-        cambio = ((precio_actual - precio_inicial) / precio_inicial) * 100
-
-        volumen = df["volume"].sum()
-
-        ultimo_close = df.iloc[-1]["close"]
-        maximo_anterior = df.iloc[:-1]["high"].max()
         
         # Ignorar la vela actual y quedarse con las últimas 3 cerradas
         ultimas_3 = klines[-4:-1]
@@ -107,15 +119,14 @@ def analizar_moneda(symbol):
         todas_verdes = all(float(k[4]) > float(k[1]) for k in ultimas_3)
 
         return {
-            "symbol": symbol,
-            "change": cambio,
-            "volume": volumen,
-            "breakout": ultimo_close > maximo_anterior,
+            "symbol": symbol["symbol"],
+            "change": symbol['change'],
+            "volume": symbol['volume'],
             "green": todas_verdes
         }
 
     except Exception as e:
-        #print("Error:", e.with_traceback())
+        print("Error:", e.with_traceback())
         enviar_mensaje_telegram("App detenida")
         return None
         #pass
@@ -131,7 +142,7 @@ def encontrar_oportunidades():
 
         futures = {
             executor.submit(analizar_moneda, symbol): symbol
-            for symbol in symbols
+            for symbol in obtener_top20_monedas()
         }
 
         for future in as_completed(futures):
@@ -145,7 +156,7 @@ def encontrar_oportunidades():
 
     resultados.sort(key=lambda x: x["change"], reverse=True)
     
-    return resultados[:20]
+    return resultados
 
 def actualizar_simbolos(oportunidades): 
     
@@ -266,7 +277,7 @@ def comprar(symbol, precio):
         f"Precio de compra: {symbol} \n "
     )
     
-    #print(posiciones)
+    print(posiciones)
     
 
 def vender(symbol, precio,perdida):
@@ -278,11 +289,11 @@ def vender(symbol, precio,perdida):
         posicion = posiciones[symbol]
 
         if precio >= posicion["take_profit"]:
-            #print("Vender por Take Profit")
+            print("Vender por Take Profit")
             venta_realizada = True
 
         elif precio <= posicion["stop_loss"] and perdida:
-            #print("Vender por Stop Loss")
+            print("Vender por Stop Loss")
             venta_realizada = True
             
     if venta_realizada:
@@ -331,17 +342,17 @@ def procesar(msg):
         high = float(kline["h"])
         low = float(kline["l"])
         volume = float(kline["v"])
-        """#print(
+        print(
             f"{symbol} "
             f"O:{open_price} "
             f"H:{high} "
             f"L:{low} "
             f"C:{close} "
             f"V:{volume}"
-        )"""
-        #print(f"USD {usdc}")
-        #print(f"Crypto {crypto}")
-        #print("=======================")
+        )
+        print(f"USD {usdc}")
+        print(f"Crypto {crypto}")
+        print("=======================")
         
         # Si no tengo posición, evaluar compra
         if symbol not in posiciones:
@@ -386,11 +397,11 @@ def enviar_mensaje_telegram(mensaje):
 while True:
     
     hay_espacio.wait()
-
-    esperar_hasta_el_siguiente_5m()
+    
+    esperar_hasta_el_siguiente_5m()    
 
     oportunidades = encontrar_oportunidades()
     
-    #imprimir(oportunidades)
+    imprimir(oportunidades)
     
     actualizar_simbolos(oportunidades)
