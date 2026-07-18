@@ -47,8 +47,8 @@ for s in exchange_info["symbols"]:
     if s["status"] == "TRADING" and s["quoteAsset"] == USD:
         symbols.append(s["symbol"])
 
-print(f"Total de pares disponibles: {len(symbols)}")
-print(symbols[:20])
+#print(f"Total de pares disponibles: {len(symbols)}")
+#print(symbols[:20])
 
 def esperar_hasta_el_siguiente_5m():
 
@@ -63,7 +63,7 @@ def esperar_hasta_el_siguiente_5m():
     if segundos_restantes <= 0:
         segundos_restantes += 300
 
-    print(f"Esperando {segundos_restantes:.2f} segundos...")
+    #print(f"Esperando {segundos_restantes:.2f} segundos...")
 
     time.sleep(segundos_restantes + 1)
 
@@ -115,7 +115,8 @@ def analizar_moneda(symbol):
         }
 
     except Exception as e:
-        print("Error:", e.with_traceback())
+        #print("Error:", e.with_traceback())
+        enviar_mensaje_telegram("App detenida")
         return None
         #pass
 
@@ -265,7 +266,7 @@ def comprar(symbol, precio):
         f"Precio de compra: {symbol} \n "
     )
     
-    print(posiciones)
+    #print(posiciones)
     
 
 def vender(symbol, precio,perdida):
@@ -277,11 +278,11 @@ def vender(symbol, precio,perdida):
         posicion = posiciones[symbol]
 
         if precio >= posicion["take_profit"]:
-            print("Vender por Take Profit")
+            #print("Vender por Take Profit")
             venta_realizada = True
 
         elif precio <= posicion["stop_loss"] and perdida:
-            print("Vender por Stop Loss")
+            #print("Vender por Stop Loss")
             venta_realizada = True
             
     if venta_realizada:
@@ -320,42 +321,44 @@ def restart_socket():
 
 def procesar(msg):
     
-    data = msg["data"]
-    kline = data["k"]
-    symbol = data["s"]
-    
-    close = float(kline["c"])
-    open_price = float(kline["o"])
-    high = float(kline["h"])
-    low = float(kline["l"])
-    volume = float(kline["v"])
-    print(
-        f"{symbol} "
-        f"O:{open_price} "
-        f"H:{high} "
-        f"L:{low} "
-        f"C:{close} "
-        f"V:{volume}"
-    )
-    print(f"USD {usdc}")
-    print(f"Crypto {crypto}")
-    print("=======================")
-    
-    # Si no tengo posición, evaluar compra
-    if symbol not in posiciones:
-        comprar(symbol, close)
-
-    # Si ya tengo posición, evaluar venta
-    else:
-        vender(symbol, close,False)
+    try:
+        data = msg["data"]
+        kline = data["k"]
+        symbol = data["s"]
         
-    # La vela aún no ha cerrado    
-    if not kline["x"]:
-        return
-    
-    if symbol in posiciones:
-        vender(symbol,close,False)
-    
+        close = float(kline["c"])
+        open_price = float(kline["o"])
+        high = float(kline["h"])
+        low = float(kline["l"])
+        volume = float(kline["v"])
+        """#print(
+            f"{symbol} "
+            f"O:{open_price} "
+            f"H:{high} "
+            f"L:{low} "
+            f"C:{close} "
+            f"V:{volume}"
+        )"""
+        #print(f"USD {usdc}")
+        #print(f"Crypto {crypto}")
+        #print("=======================")
+        
+        # Si no tengo posición, evaluar compra
+        if symbol not in posiciones:
+            comprar(symbol, close)
+
+        # Si ya tengo posición, evaluar venta
+        else:
+            vender(symbol, close,False)
+            
+        # La vela aún no ha cerrado    
+        if not kline["x"]:
+            return
+        
+        if symbol in posiciones:
+            vender(symbol,close,False)
+    except Exception as e:
+        enviar_mensaje_telegram("App detenida")
     
 
 twm = ThreadedWebsocketManager(
@@ -388,6 +391,6 @@ while True:
 
     oportunidades = encontrar_oportunidades()
     
-    imprimir(oportunidades)
+    #imprimir(oportunidades)
     
     actualizar_simbolos(oportunidades)
