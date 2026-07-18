@@ -13,6 +13,12 @@ import time
 API_KEY = config("API_KEY")
 API_SECRET = config("API_SECRET")
 USD = "USDC"
+TAKE_PROFIT_PCT = 0.01
+MAX_POSICIONES = 1
+
+usdc = 20
+crypto = 0
+posiciones = {}
 
 hay_espacio = Event()
 hay_espacio.set()
@@ -139,14 +145,14 @@ def actualizar_simbolos(oportunidades):
     global symbolsSet
 
     # Ya tengo 4 símbolos
-    if len(symbolsSet) >= 4:
+    if len(symbolsSet) >= MAX_POSICIONES:
         return
 
     cambio = False
     
     with symbols_lock:
         
-        if len(symbolsSet) >= 4:
+        if len(symbolsSet) >= MAX_POSICIONES:
             hay_espacio.clear() # Ya no hay espacio
             return
 
@@ -161,7 +167,7 @@ def actualizar_simbolos(oportunidades):
                 symbolsSet.add(symbol)
                 cambio = True
 
-            if len(symbolsSet) == 4:
+            if len(symbolsSet) == MAX_POSICIONES:
                 hay_espacio.clear() # Ya no hay espacio
                 break
 
@@ -186,13 +192,100 @@ def remove_symbol(symbol):
     if cambio:
         restart_socket()
 
+def balance_usdc():
+    return float(usdc)
+
+def balance_crypto():
+    return float(crypto)
+
+def capital_por_operacion():
+    return usdc / MAX_POSICIONES
+
+def calcular_usdc_comprar(balance_cripto, precio):
+    
+    dinero_bruto_venta = balance_cripto * precio
+    
+    return float(dinero_bruto_venta - calcular_comision(dinero_bruto_venta))
+
+def calcular_crypto_comprar(balance_usd, precio):
+    
+    dinero_para_comprar = balance_usd - calcular_comision(balance_usd)
+    
+    return float(dinero_para_comprar / precio)
+
+def cantidad_comprar(precio_actual):
+    
+    return calcular_crypto_comprar(
+            capital_por_operacion(),
+            precio_actual
+        )
+
+def cantidad_vender(precio_actual):
+    return calcular_usdc_comprar(
+        balance_crypto(),
+        precio_actual
+    )
+
+def calcular_comision(balance):
+    return float(balance * 0.001)
+
+def stop_loss(precio_actual):
+    
+    distancia_al_stop_loss = precio_actual * 0.003
+    
+    return precio_actual - distancia_al_stop_loss
+
+def take_profit(precio_actual):
+    return precio_actual / (1 - 0.001)**2
+
+def comprar(symbol, precio):
+    # Aquí verificas tu estrategia
+    
+    global crypto 
+    crypto = cantidad_comprar(precio_actual=precio) 
+    
+    posiciones[symbol] = {
+        "precio_compra": precio,
+        "cantidad": crypto,
+        #"capital_invertido": 5.0,
+        "take_profit": take_profit(precio_actual=precio),
+        "stop_loss": stop_loss(precio_actual=precio),
+        "fecha_compra": datetime.now(),
+        #"estado": "ABIERTA"
+    }
+    
+    print(posiciones)
+    
+
+def vender(symbol, precio,perdida):
+    
+    venta_realizada = False
+    
+    if symbol in posiciones:
+
+        posicion = posiciones[symbol]
+
+        if precio >= posicion["take_profit"]:
+            print("Vender por Take Profit")
+            venta_realizada = True
+
+        elif precio <= posicion["stop_loss"] and perdida:
+            print("Vender por Stop Loss")
+            venta_realizada = True
+            
+    if venta_realizada:
+        global usdc
+        usdc = cantidad_vender(precio_actual=precio)
+        del posiciones[symbol]
+        remove_symbol(symbol)
+        
 def restart_socket():
     
     global conn_key
 
     with symbols_lock:
         streams = [
-            f"{s.lower()}@kline_1m"
+            f"{s.lower()}@kline_5m"
             for s in symbolsSet
         ]
 
@@ -209,16 +302,15 @@ def restart_socket():
     )
 
 def procesar(msg):
+    
     data = msg["data"]
     kline = data["k"]
-    # La vela aún no ha cerrado
-    if not kline["x"]:
-        return
     symbol = data["s"]
+    
+    close = float(kline["c"])
     open_price = float(kline["o"])
     high = float(kline["h"])
     low = float(kline["l"])
-    close = float(kline["c"])
     volume = float(kline["v"])
     print(
         f"{symbol} "
@@ -228,7 +320,26 @@ def procesar(msg):
         f"C:{close} "
         f"V:{volume}"
     )
+    print(f"USD {usdc}")
+    print(f"Crypto {crypto}")
     print("=======================")
+    
+    # Si no tengo posición, evaluar compra
+    if symbol not in posiciones:
+        comprar(symbol, close)
+
+    # Si ya tengo posición, evaluar venta
+    else:
+        vender(symbol, close,False)
+        
+    # La vela aún no ha cerrado    
+    if not kline["x"]:
+        return
+    
+    if symbol in posiciones:
+        vender(symbol,close,False)
+    
+    
 
 twm = ThreadedWebsocketManager(
     api_key=API_KEY,
