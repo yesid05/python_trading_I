@@ -6,12 +6,18 @@ from binance import ThreadedWebsocketManager
 from threading import Event
 from threading import Lock
 from ta.trend import MACD
+from telegram import Bot
+import requests
 
 from datetime import datetime
 import time
 
 API_KEY = config("API_KEY")
 API_SECRET = config("API_SECRET")
+
+TOKEN_TELEGRAM = config("TOKEN_TELEGRAM")
+CHAT_ID_TELEGRAM = config("CHAT_ID_TELEGRAM")
+
 USD = "USDC"
 TAKE_PROFIT_PCT = 0.01
 MAX_POSICIONES = 1
@@ -254,6 +260,11 @@ def comprar(symbol, precio):
         #"estado": "ABIERTA"
     }
     
+    enviar_mensaje_telegram(
+        f"===COMPRA REALIZADA=== \n "
+        f"Precio de compra: {symbol} \n "
+    )
+    
     print(posiciones)
     
 
@@ -276,8 +287,14 @@ def vender(symbol, precio,perdida):
     if venta_realizada:
         global usdc
         usdc = cantidad_vender(precio_actual=precio)
+        
         del posiciones[symbol]
         remove_symbol(symbol)
+        
+        enviar_mensaje_telegram(
+            f"===VENTA REALIZADA=== \n "
+            f"Balance: {usdc} \n "
+        )
         
 def restart_socket():
     
@@ -351,6 +368,17 @@ def imprimir(oportunidades):
     for o in oportunidades:
         print(o)
         print("======================")
+
+def enviar_mensaje_telegram(mensaje):
+    
+    url = f"https://api.telegram.org/bot{TOKEN_TELEGRAM}/sendMessage"
+
+    
+
+    requests.post(url, json={
+        "chat_id": CHAT_ID_TELEGRAM,
+        "text": mensaje
+    })
 
 while True:
     
