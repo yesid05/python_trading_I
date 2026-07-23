@@ -18,43 +18,119 @@ API_SECRET = config("API_SECRET")
 TOKEN_TELEGRAM = config("TOKEN_TELEGRAM")
 CHAT_ID_TELEGRAM = config("CHAT_ID_TELEGRAM")
 
+INTERVAL = Client.KLINE_INTERVAL_5MINUTE
+
 USD = "USDC"
 TAKE_PROFIT_PCT = 0.01
 MAX_POSICIONES = 1
 
 usdc = 20
 crypto = 0
-posiciones = {}
 
-hay_espacio = Event()
-hay_espacio.set()
+velas_memoria = {}
 
 symbols_lock = Lock()
 
 conn_key = None
-symbolsSet = set()
+
+posiciones_abiertas = set()
+symbols_socket = set()
+
+posiciones = {}
+ultima_vela_operada = {}
+
+ultimo_refresh = 0
+SIMBOLOS_HABILITADOS = set()
 
 client = Client(API_KEY, API_SECRET)
 
-#Obtener la lista de simbolos
-exchange_info = client.get_exchange_info()
-
-def esperar_hasta_el_siguiente_5m():
-
+def esperar_hasta_siguiente_intervalo(intervalo_minutos):
     ahora = datetime.now()
 
     segundos_restantes = (
-        (5 - ahora.minute % 5) * 60
+        (intervalo_minutos - ahora.minute % intervalo_minutos) * 60
         - ahora.second
         - ahora.microsecond / 1_000_000
     )
 
     if segundos_restantes <= 0:
-        segundos_restantes += 300
+        segundos_restantes += intervalo_minutos * 60
 
     print(f"Esperando {segundos_restantes:.2f} segundos...")
 
     time.sleep(segundos_restantes + 1)
+
+def actualizar_exchange_info():
+    global ultimo_refresh, SIMBOLOS_HABILITADOS
+
+    if time.time() - ultimo_refresh > 86400:  # 24 horas
+        info = client.get_exchange_info()
+        SIMBOLOS_HABILITADOS = {
+            s["symbol"]
+            for s in info["symbols"]
+            if (
+                s["status"] == "TRADING"
+                and "MARKET" in s["orderTypes"]
+            )
+        }
+        ultimo_refresh = time.time()
+
+def cargar_velas_iniciales(symbols):
+
+    columnas = [
+        "open_time", "open", "high", "low", "close", "volume",
+        "close_time", "quote_asset_volume", "num_trades",
+        "taker_buy_base", "taker_buy_quote", "ignore"
+    ]
+
+    for symbol in symbols:
+
+        klines = client.get_klines(
+            symbol=symbol,
+            interval=INTERVAL,
+            limit=4
+        )
+
+        klines.pop()
+        
+        df = pd.DataFrame(
+            klines,
+            columns=columnas
+        )
+
+        df[["open","high","low","close","volume"]] = (
+            df[["open","high","low","close","volume"]]
+            .astype(float)
+        )
+
+        velas_memoria[symbol] = df
+
+def actualizar_vela(symbol, kline):
+
+    nueva = {
+        "open_time": kline["t"],
+        "open": float(kline["o"]),
+        "high": float(kline["h"]),
+        "low": float(kline["l"]),
+        "close": float(kline["c"]),
+        "volume": float(kline["v"])
+    }
+
+
+    df = velas_memoria[symbol]
+
+    df = pd.concat(
+        [
+            df,
+            pd.DataFrame([nueva])
+        ],
+        ignore_index=True
+    )
+
+    # Mantener solamente las últimas 3
+    df = df.tail(3)
+
+    velas_memoria[symbol] = df
     
 def obtener_top20_monedas():
         
@@ -63,18 +139,23 @@ def obtener_top20_monedas():
     monedas = []
 
     for t in tickers:
+        
+        symbol = t["symbol"]
+        
+        if symbol not in SIMBOLOS_HABILITADOS:
+            continue
 
         #Solo monedas usdc
-        if not t["symbol"].endswith("USDC"):
+        if not symbol.endswith("USDC"):
             continue
 
         #Solo sobreviven las que negociaron más de un millón de USDC.
-        if float(t["quoteVolume"]) < 1_000_000:
+        if float(t["quoteVolume"]) < 1_00_000:
             continue
         
         #Así eliminas monedas prácticamente planas.
-        #if float(t["priceChangePercent"]) < 3:
-            #continue
+        if float(t["priceChangePercent"]) < 3:
+            continue
 
         monedas.append({
             "symbol": t["symbol"],
@@ -89,41 +170,94 @@ def obtener_top20_monedas():
     
     return monedas[:20]
 
+def actualizar_top20():
+
+    global symbols_socket
+
+    monedas = obtener_top20_monedas()
+
+    imprimir(monedas)
+
+    nuevo_top20 = {
+        moneda["symbol"]
+        for moneda in monedas
+    }
+
+    nuevos_symbols = nuevo_top20 | posiciones_abiertas
+    
+    agregados = nuevos_symbols - symbols_socket
+    eliminados = symbols_socket - nuevos_symbols
+
+    if agregados or eliminados:
+
+        cargar_velas_iniciales(agregados)
+
+        for symbol in eliminados:
+            velas_memoria.pop(symbol, None)
+
+        symbols_socket = nuevos_symbols
+
+        restart_socket()
+
 #Paso 1. Crear una función que analice un símbolo
 
-def analizar_moneda(symbol):
+def analizar_moneda(symbol,close,open_time):
 
     try:
-        # 12 velas de 5 minutos = 1 hora
-        klines = client.get_klines(
-            symbol=symbol["symbol"],
-            interval=Client.KLINE_INTERVAL_5MINUTE,
-            limit=4
-        )
-
-        columnas = [
-        "open_time", "open", "high", "low", "close", "volume",
-        "close_time", "quote_asset_volume", "num_trades",
-        "taker_buy_base", "taker_buy_quote", "ignore"
-        ]
-
-        df = pd.DataFrame(klines, columns=columnas)
-
-        # Convertir columnas numéricas
-        columnas_numericas = ["open", "high", "low", "close", "volume"]
-        df[columnas_numericas] = df[columnas_numericas].astype(float)
         
-        # Ignorar la vela actual y quedarse con las últimas 3 cerradas
-        ultimas_3 = klines[-4:-1]
-        # Verificar si todas son verdes
-        todas_verdes = all(float(k[4]) > float(k[1]) for k in ultimas_3)
+        if simbolo_esta_bloqueado(symbol,open_time):
+            return False
+        
+        if symbol not in velas_memoria:
+            return False
+        
+        df = velas_memoria[symbol]
 
-        return {
-            "symbol": symbol["symbol"],
-            "change": symbol['change'],
-            "volume": symbol['volume'],
-            "green": todas_verdes
-        }
+
+        # Necesitamos 3 velas cerradas
+        if len(df) < 3:
+            return False
+
+        ultimas_3 = df.iloc[-3:]
+        
+        # 1. Tres velas verdes
+        tres_verdes = all(
+            ultimas_3["close"] > ultimas_3["open"]
+        )
+        
+        cambios = (
+            (ultimas_3["close"] - ultimas_3["open"])
+            / ultimas_3["open"]
+        ) * 100
+        
+        velas_fuertes = all(cambios > 0.1)
+
+        rompe_maximo = (
+            close >
+            df.iloc[-3:]["high"].max()
+        )
+        
+        """
+        print(f"Moneda {symbol}")
+        print(f"Velas verdes {tres_verdes}")
+        print(f"Cambio % {cambios}")
+        print(f"Máximo {rompe_maximo}")
+         if symbol == "ERAUSDC":
+            
+            print(f"Moneda {symbol}")
+            print(f"Velas verdes {tres_verdes}")
+            print(f"Cambio % {cambios}")
+            print(f"Velas fuertes: {velas_fuertes}")
+            print(f"Máximo {rompe_maximo} Close {close} Máximo {df.iloc[-3:]['high'].max()}")
+        """        
+        if tres_verdes and velas_fuertes:
+            print(f"Moneda {symbol}")
+            print(f"Cambio % {cambios}")
+            print(f"Máximo {rompe_maximo} Close {close} Máximo {df.iloc[-3:]['high'].max()}")
+            print(df)
+            print("=================")
+            
+        return tres_verdes and velas_fuertes and rompe_maximo
 
     except Exception as e:
         print("Error:", e.with_traceback())
@@ -131,84 +265,32 @@ def analizar_moneda(symbol):
         return None
         #pass
 
+def bloquear_simbolo_hasta_cierre(symbol, open_time):
+    ultima_vela_operada[symbol] = open_time
 
+def simbolo_esta_bloqueado(symbol, open_time):
+    return ultima_vela_operada.get(symbol) == open_time
 
-def encontrar_oportunidades():
-    #Paso 2. Ejecutar muchas consultas en paralelo
+def liberar_simbolo_si_cerro(symbol, open_time):
+    if ultima_vela_operada.get(symbol) == open_time:
+        ultima_vela_operada.pop(symbol)
 
-    resultados = []
-
-    with ThreadPoolExecutor(max_workers=20) as executor:
-
-        futures = {
-            executor.submit(analizar_moneda, symbol): symbol
-            for symbol in obtener_top20_monedas()
-        }
-
-        for future in as_completed(futures):
-
-            resultado = future.result()
-
-            if resultado:
-                resultados.append(resultado)
-                
-    #Paso 3. Filtrar oportunidades
-
-    resultados.sort(key=lambda x: x["change"], reverse=True)
+def actualizar_simbolos(symbol): 
     
-    return resultados
-
-def actualizar_simbolos(oportunidades): 
-    
-    global symbolsSet
-
-    # Ya tengo 4 símbolos
-    if len(symbolsSet) >= MAX_POSICIONES:
-        return
-
-    cambio = False
+    global posiciones_abiertas 
     
     with symbols_lock:
         
-        if len(symbolsSet) >= MAX_POSICIONES:
-            hay_espacio.clear() # Ya no hay espacio
-            return
+        if len(posiciones_abiertas ) >= MAX_POSICIONES:
+            return       
 
-        for o in oportunidades:
-
-            if not o["green"]:
-                continue
-
-            symbol = o["symbol"]
-
-            if symbol not in symbolsSet:
-                symbolsSet.add(symbol)
-                cambio = True
-
-            if len(symbolsSet) == MAX_POSICIONES:
-                hay_espacio.clear() # Ya no hay espacio
-                break
-
-    if cambio:
-        restart_socket()
-    
-    
-    
-def add_symbol(symbol):
-    symbolsSet.add(symbol)
-    restart_socket()
+        if symbol not in posiciones_abiertas :
+            posiciones_abiertas.add(symbol) 
 
 def remove_symbol(symbol):
-    cambio = False
-
     with symbols_lock:
-        if symbol in symbolsSet:
-            symbolsSet.remove(symbol)
-            cambio = True
-            hay_espacio.set()
-
-    if cambio:
-        restart_socket()
+        if symbol in  posiciones_abiertas:
+            posiciones_abiertas.remove(symbol)
 
 def balance_usdc():
     return float(usdc)
@@ -313,9 +395,11 @@ def restart_socket():
     global conn_key
 
     with symbols_lock:
+        
+        symbols = symbols_socket
         streams = [
-            f"{s.lower()}@kline_5m"
-            for s in symbolsSet
+            f"{symbol.lower()}@kline_{INTERVAL}"
+            for symbol in symbols
         ]
 
     if conn_key:
@@ -337,38 +421,42 @@ def procesar(msg):
         kline = data["k"]
         symbol = data["s"]
         
+        open_time = kline["t"]
         close = float(kline["c"])
         open_price = float(kline["o"])
         high = float(kline["h"])
         low = float(kline["l"])
         volume = float(kline["v"])
-        print(
-            f"{symbol} "
-            f"O:{open_price} "
-            f"H:{high} "
-            f"L:{low} "
-            f"C:{close} "
-            f"V:{volume}"
-        )
-        print(f"USD {usdc}")
-        print(f"Crypto {crypto}")
-        print("=======================")
         
-        # Si no tengo posición, evaluar compra
-        if symbol not in posiciones:
-            comprar(symbol, close)
-
-        # Si ya tengo posición, evaluar venta
-        else:
-            vender(symbol, close,False)
-            
-        # La vela aún no ha cerrado    
+        if symbol in posiciones:
+            print(
+                f"{symbol} "
+                f"O:{open_price} "
+                f"H:{high} "
+                f"L:{low} "
+                f"C:{close} "
+                f"V:{volume}"
+            )
+            print(posiciones[symbol])
+        
+        if len(posiciones) < MAX_POSICIONES:
+            if analizar_moneda(symbol,close, open_time):
+                actualizar_simbolos(symbol)   
+                comprar(symbol, close)
+        if symbol in posiciones:
+            vender(symbol,close,False)
+            bloquear_simbolo_hasta_cierre(symbol,open_time)
+         
         if not kline["x"]:
             return
         
-        if symbol in posiciones:
-            vender(symbol,close,False)
+        liberar_simbolo_si_cerro(symbol,open_time)
+        actualizar_vela(symbol,kline)
+        
+                
+        
     except Exception as e:
+        print("Error:", e.with_traceback())
         enviar_mensaje_telegram("App detenida")
     
 
@@ -396,12 +484,12 @@ def enviar_mensaje_telegram(mensaje):
 
 while True:
     
-    hay_espacio.wait()
+    esperar_hasta_siguiente_intervalo(5)
     
-    esperar_hasta_el_siguiente_5m()    
+    actualizar_exchange_info()   
 
-    oportunidades = encontrar_oportunidades()
+    actualizar_top20()
     
-    imprimir(oportunidades)
+    #imprimir(oportunidades)
     
-    actualizar_simbolos(oportunidades)
+    #actualizar_simbolos(oportunidades)C:0.4526hay_espacio
