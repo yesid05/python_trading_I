@@ -5,7 +5,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from binance import ThreadedWebsocketManager
 from threading import Event
 from threading import Lock
-from ta.trend import MACD
 from telegram import Bot
 import requests
 
@@ -19,6 +18,7 @@ TOKEN_TELEGRAM = config("TOKEN_TELEGRAM")
 CHAT_ID_TELEGRAM = config("CHAT_ID_TELEGRAM")
 
 INTERVAL = Client.KLINE_INTERVAL_5MINUTE
+TIEMPO_MAXIMO_ENTRADA = 3 * 60   # 10 minutos
 
 USD = "USDC"
 TAKE_PROFIT_PCT = 0.01
@@ -201,7 +201,7 @@ def actualizar_top20():
 
 #Paso 1. Crear una función que analice un símbolo
 
-def analizar_moneda(symbol,close,open_time):
+def analizar_moneda(symbol,close,open_time,open_price, volume):
 
     try:
         
@@ -232,32 +232,42 @@ def analizar_moneda(symbol,close,open_time):
         
         velas_fuertes = all(cambios > 0.1)
 
-        rompe_maximo = (
-            close >
-            df.iloc[-3:]["high"].max()
-        )
+        maximo = ultimas_3["high"].max()
         
-        """
-        print(f"Moneda {symbol}")
-        print(f"Velas verdes {tres_verdes}")
-        print(f"Cambio % {cambios}")
-        print(f"Máximo {rompe_maximo}")
-         if symbol == "ERAUSDC":
+        # Tiempo transcurrido de la vela actual
+        tiempo_transcurrido = (
+            time.time() * 1000 - open_time
+        ) / 1000  
+        
+        if tiempo_transcurrido > TIEMPO_MAXIMO_ENTRADA:
             
-            print(f"Moneda {symbol}")
-            print(f"Velas verdes {tres_verdes}")
-            print(f"Cambio % {cambios}")
-            print(f"Velas fuertes: {velas_fuertes}")
-            print(f"Máximo {rompe_maximo} Close {close} Máximo {df.iloc[-3:]['high'].max()}")
-        """        
-        if tres_verdes and velas_fuertes:
-            print(f"Moneda {symbol}")
-            print(f"Cambio % {cambios}")
-            print(f"Máximo {rompe_maximo} Close {close} Máximo {df.iloc[-3:]['high'].max()}")
-            print(df)
-            print("=================")
+            # Tamaño de la vela
+            cambio_actual = (
+                (close - open_price)
+                / open_price
+            ) * 100 
             
-        return tres_verdes and velas_fuertes and rompe_maximo
+            # Volumen promedio de las ultimas tres velas cerradas
+            vol_promedio = ultimas_3["volume"].mean()
+            
+            if tres_verdes and velas_fuertes:
+                print("Tiempo máximo")
+                print(f"Moneda {symbol}")
+                print(f"Cambios % {cambios}")
+                print(f"Máximo {close > maximo * 1.0015} Close {close} Máximo {df.iloc[-3:]['high'].max() * 1.0015}")
+                print(f"Cambio {cambio_actual < 0.5} {cambio_actual}")
+                print(f"Volumen {volume > vol_promedio} Volumen {volume} Volumen promedio {vol_promedio}")
+                print(df)
+                print("=================")
+            return tres_verdes and velas_fuertes and close > maximo * 1.0015 and cambio_actual < 0.5 and volume > vol_promedio
+        else:
+            if tres_verdes and velas_fuertes:
+                print(f"Moneda {symbol}")
+                print(f"Cambios % {cambios}")
+                print(f"Máximo {close > maximo} Close {close} Máximo {maximo}")
+                print(df)
+                print("=================")
+            return tres_verdes and velas_fuertes and close > maximo
 
     except Exception as e:
         print("Error:", e.with_traceback())
@@ -440,7 +450,7 @@ def procesar(msg):
             print(posiciones[symbol])
         
         if len(posiciones) < MAX_POSICIONES:
-            if analizar_moneda(symbol,close, open_time):
+            if analizar_moneda(symbol,close, open_time, open_price, volume):
                 actualizar_simbolos(symbol)   
                 comprar(symbol, close)
         if symbol in posiciones:
@@ -489,7 +499,3 @@ while True:
     actualizar_exchange_info()   
 
     actualizar_top20()
-    
-    #imprimir(oportunidades)
-    
-    #actualizar_simbolos(oportunidades)C:0.4526hay_espacio
