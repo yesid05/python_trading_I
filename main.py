@@ -1,11 +1,13 @@
 import pandas as pd
 from collections import deque
+from queue import Queue
 from decouple import config
 from binance.client import Client
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from binance import ThreadedWebsocketManager
 from threading import Event
 from threading import Lock
+from threading import Thread
 from telegram import Bot
 import requests
 
@@ -43,6 +45,8 @@ ultima_vela_operada = {}
 ultimo_refresh = 0
 SIMBOLOS_HABILITADOS = set()
 
+colaMsg = Queue()
+
 client = Client(API_KEY, API_SECRET)
 
 def esperar_hasta_siguiente_intervalo(intervalo_minutos):
@@ -77,7 +81,6 @@ def actualizar_exchange_info():
         ultimo_refresh = time.time()
 
 def cargar_velas_iniciales(symbols):
-
     for symbol in symbols:
 
         klines = client.get_klines(
@@ -87,7 +90,7 @@ def cargar_velas_iniciales(symbols):
         )
 
         klines.pop()
-
+        
         velas = deque(maxlen=3)
 
         for k in klines:
@@ -100,19 +103,19 @@ def cargar_velas_iniciales(symbols):
                 "close": float(k[4]),
                 "volume": float(k[5])
             })
-
-        velas_memoria[symbol] = velas
+        with symbols_lock:
+            velas_memoria[symbol] = velas
 
 def actualizar_vela(symbol, kline):
-
-    velas_memoria[symbol].append({
-        "open_time": kline["t"],
-        "open": float(kline["o"]),
-        "high": float(kline["h"]),
-        "low": float(kline["l"]),
-        "close": float(kline["c"]),
-        "volume": float(kline["v"])
-    })
+    with symbols_lock:
+        velas_memoria[symbol].append({
+            "open_time": kline["t"],
+            "open": float(kline["o"]),
+            "high": float(kline["h"]),
+            "low": float(kline["l"]),
+            "close": float(kline["c"]),
+            "volume": float(kline["v"])
+        })
     
 def obtener_top20_monedas():
         
@@ -171,13 +174,14 @@ def actualizar_top20():
     eliminados = symbols_socket - nuevos_symbols
 
     if agregados or eliminados:
-
+        
         cargar_velas_iniciales(agregados)
+        
+        with symbols_lock:
+            for symbol in eliminados:
+                velas_memoria.pop(symbol, None)
 
-        for symbol in eliminados:
-            velas_memoria.pop(symbol, None)
-
-        symbols_socket = nuevos_symbols
+            symbols_socket = nuevos_symbols
 
         restart_socket()
 
@@ -190,10 +194,11 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         if simbolo_esta_bloqueado(symbol,open_time):
             return False
         
-        if symbol not in velas_memoria:
-            return False
-        
-        ultimas_3 = list(velas_memoria[symbol])
+        with symbols_lock:
+            velas = velas_memoria.get(symbol)
+            if velas is None:
+                return False
+            ultimas_3 = list(velas)
 
 
         # Necesitamos 3 velas cerradas
@@ -392,7 +397,7 @@ def restart_socket():
 
     with symbols_lock:
         
-        symbols = symbols_socket
+        symbols = symbols_socket.copy()
         streams = [
             f"{symbol.lower()}@kline_{INTERVAL}"
             for symbol in symbols
@@ -406,9 +411,12 @@ def restart_socket():
         return
 
     conn_key = twm.start_multiplex_socket(
-        callback=procesar,
+        callback=recibir_mensaje,
         streams=streams
     )
+
+def recibir_mensaje(msg):
+    colaMsg.put(msg)
 
 def procesar(msg):
     
@@ -477,6 +485,21 @@ def enviar_mensaje_telegram(mensaje):
         "chat_id": CHAT_ID_TELEGRAM,
         "text": mensaje
     })
+    
+def procesar_cola():
+
+    while True:
+
+        msg = colaMsg.get()
+
+        procesar(msg)
+
+        colaMsg.task_done()
+
+Thread(
+    target=procesar_cola,
+    daemon=True
+).start()
 
 while True:
     
