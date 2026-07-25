@@ -1,4 +1,5 @@
 import pandas as pd
+from collections import deque
 from decouple import config
 from binance.client import Client
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -77,12 +78,6 @@ def actualizar_exchange_info():
 
 def cargar_velas_iniciales(symbols):
 
-    columnas = [
-        "open_time", "open", "high", "low", "close", "volume",
-        "close_time", "quote_asset_volume", "num_trades",
-        "taker_buy_base", "taker_buy_quote", "ignore"
-    ]
-
     for symbol in symbols:
 
         klines = client.get_klines(
@@ -92,45 +87,32 @@ def cargar_velas_iniciales(symbols):
         )
 
         klines.pop()
-        
-        df = pd.DataFrame(
-            klines,
-            columns=columnas
-        )
 
-        df[["open","high","low","close","volume"]] = (
-            df[["open","high","low","close","volume"]]
-            .astype(float)
-        )
+        velas = deque(maxlen=3)
 
-        velas_memoria[symbol] = df
+        for k in klines:
+
+            velas.append({
+                "open_time": k[0],
+                "open": float(k[1]),
+                "high": float(k[2]),
+                "low": float(k[3]),
+                "close": float(k[4]),
+                "volume": float(k[5])
+            })
+
+        velas_memoria[symbol] = velas
 
 def actualizar_vela(symbol, kline):
 
-    nueva = {
+    velas_memoria[symbol].append({
         "open_time": kline["t"],
         "open": float(kline["o"]),
         "high": float(kline["h"]),
         "low": float(kline["l"]),
         "close": float(kline["c"]),
         "volume": float(kline["v"])
-    }
-
-
-    df = velas_memoria[symbol]
-
-    df = pd.concat(
-        [
-            df,
-            pd.DataFrame([nueva])
-        ],
-        ignore_index=True
-    )
-
-    # Mantener solamente las últimas 3
-    df = df.tail(3)
-
-    velas_memoria[symbol] = df
+    })
     
 def obtener_top20_monedas():
         
@@ -211,28 +193,29 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         if symbol not in velas_memoria:
             return False
         
-        df = velas_memoria[symbol]
+        ultimas_3 = list(velas_memoria[symbol])
 
 
         # Necesitamos 3 velas cerradas
-        if len(df) < 3:
+        if len(ultimas_3) < 3:
             return False
-
-        ultimas_3 = df.iloc[-3:]
         
         # 1. Tres velas verdes
         tres_verdes = all(
-            ultimas_3["close"] > ultimas_3["open"]
+            vela["close"] > vela["open"]
+            for vela in ultimas_3
         )
         
-        cambios = (
-            (ultimas_3["close"] - ultimas_3["open"])
-            / ultimas_3["open"]
-        ) * 100
+        # Calcular el cambio de la vela
+        cambios = [
+            ((v["close"] - v["open"]) / v["open"]) * 100
+            for v in ultimas_3
+        ]
         
-        velas_fuertes = all(cambios > 0.1)
+        velas_fuertes = all(c > 0.1 for c in cambios)
 
-        maximo = ultimas_3["high"].max()
+        #El máximo de las tres velas
+        maximo = max(v["high"] for v in ultimas_3)
         
         # Tiempo transcurrido de la vela actual
         tiempo_transcurrido = (
@@ -248,16 +231,19 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
             ) * 100 
             
             # Volumen promedio de las ultimas tres velas cerradas
-            vol_promedio = ultimas_3["volume"].mean()
+            vol_promedio = (
+                sum(v["volume"] for v in ultimas_3)
+                / len(ultimas_3)
+            )
             
             if tres_verdes and velas_fuertes:
                 print("Tiempo máximo")
                 print(f"Moneda {symbol}")
                 print(f"Cambios % {cambios}")
-                print(f"Máximo {close > maximo * 1.0015} Close {close} Máximo {df.iloc[-3:]['high'].max() * 1.0015}")
+                print(f"Máximo {close > maximo * 1.0015} Close {close} Máximo {maximo * 1.0015}")
                 print(f"Cambio {cambio_actual < 0.5} {cambio_actual}")
                 print(f"Volumen {volume > vol_promedio} Volumen {volume} Volumen promedio {vol_promedio}")
-                print(df)
+                imprimir(ultimas_3)
                 print("=================")
             return tres_verdes and velas_fuertes and close > maximo * 1.0015 and cambio_actual < 0.5 and volume > vol_promedio
         else:
@@ -265,7 +251,7 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
                 print(f"Moneda {symbol}")
                 print(f"Cambios % {cambios}")
                 print(f"Máximo {close > maximo} Close {close} Máximo {maximo}")
-                print(df)
+                imprimir(ultimas_3)
                 print("=================")
             return tres_verdes and velas_fuertes and close > maximo
 
