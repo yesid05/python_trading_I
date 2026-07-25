@@ -11,6 +11,8 @@ from threading import Thread
 from telegram import Bot
 import requests
 
+import traceback
+
 from datetime import datetime
 import time
 
@@ -83,28 +85,32 @@ def actualizar_exchange_info():
 def cargar_velas_iniciales(symbols):
     for symbol in symbols:
 
-        klines = client.get_klines(
-            symbol=symbol,
-            interval=INTERVAL,
-            limit=4
-        )
+        try:
+            klines = client.get_klines(
+                symbol=symbol,
+                interval=INTERVAL,
+                limit=4
+            )
 
-        klines.pop()
-        
-        velas = deque(maxlen=3)
+            klines.pop()
+            
+            velas = deque(maxlen=3)
 
-        for k in klines:
+            for k in klines:
 
-            velas.append({
-                "open_time": k[0],
-                "open": float(k[1]),
-                "high": float(k[2]),
-                "low": float(k[3]),
-                "close": float(k[4]),
-                "volume": float(k[5])
-            })
-        with symbols_lock:
-            velas_memoria[symbol] = velas
+                velas.append({
+                    "open_time": k[0],
+                    "open": float(k[1]),
+                    "high": float(k[2]),
+                    "low": float(k[3]),
+                    "close": float(k[4]),
+                    "volume": float(k[5])
+                })
+            with symbols_lock:
+                velas_memoria[symbol] = velas
+        except Exception as e:
+            print(f"Error cargando {symbol}: {e}")
+            continue
 
 def actualizar_vela(symbol, kline):
     with symbols_lock:
@@ -478,23 +484,41 @@ def imprimir(oportunidades):
 def enviar_mensaje_telegram(mensaje):
     
     url = f"https://api.telegram.org/bot{TOKEN_TELEGRAM}/sendMessage"
-
     
+    try:
 
-    requests.post(url, json={
-        "chat_id": CHAT_ID_TELEGRAM,
-        "text": mensaje
-    })
+        requests.post(
+            url,
+            json={
+                "chat_id": CHAT_ID_TELEGRAM,
+                "text": mensaje
+            },
+            timeout=10
+        )
+
+    except Exception:
+
+        pass
     
 def procesar_cola():
 
     while True:
-
+        
         msg = colaMsg.get()
 
-        procesar(msg)
+        try:
+            procesar(msg)
 
-        colaMsg.task_done()
+        except Exception as e:
+            print(f"Error procesando mensaje: {e}")
+            traceback.print_exc()
+
+            enviar_mensaje_telegram(
+                f"Error en procesar:\n{type(e).__name__}\n{e}"
+            )
+
+        finally:
+            colaMsg.task_done()
 
 Thread(
     target=procesar_cola,
@@ -503,8 +527,20 @@ Thread(
 
 while True:
     
-    esperar_hasta_siguiente_intervalo(5)
-    
-    actualizar_exchange_info()   
+    try:
 
-    actualizar_top20()
+        esperar_hasta_siguiente_intervalo(5)
+
+        actualizar_exchange_info()
+
+        actualizar_top20()
+
+    except Exception as e:
+
+        print(e)
+
+        enviar_mensaje_telegram(
+            f"Error ciclo principal\n{e}"
+        )
+
+        time.sleep(10)
