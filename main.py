@@ -16,6 +16,9 @@ import traceback
 from datetime import datetime
 import time
 
+import math
+from decimal import Decimal, ROUND_DOWN
+
 API_KEY = config("API_KEY")
 API_SECRET = config("API_SECRET")
 
@@ -23,10 +26,10 @@ TOKEN_TELEGRAM = config("TOKEN_TELEGRAM")
 CHAT_ID_TELEGRAM = config("CHAT_ID_TELEGRAM")
 
 INTERVAL = Client.KLINE_INTERVAL_5MINUTE
-TIEMPO_MAXIMO_ENTRADA = 3 * 60   # 10 minutos
+TIEMPO_MAXIMO_ENTRADA = 4*60   # 10minutos
 
 USD = "USDC"
-TAKE_PROFIT_PCT = 0.01
+TAKE_PROFIT_PCT = 0.001
 MAX_POSICIONES = 1
 
 usdc = 20
@@ -46,10 +49,12 @@ ultima_vela_operada = {}
 
 ultimo_refresh = 0
 SIMBOLOS_HABILITADOS = set()
+INFO_SIMBOLOS = {}
 
 colaMsg = Queue()
 
 client = Client(API_KEY, API_SECRET)
+client.API_URL = "https://demo-api.binance.com/api"
 
 def esperar_hasta_siguiente_intervalo(intervalo_minutos):
     ahora = datetime.now()
@@ -68,19 +73,36 @@ def esperar_hasta_siguiente_intervalo(intervalo_minutos):
     time.sleep(segundos_restantes + 1)
 
 def actualizar_exchange_info():
-    global ultimo_refresh, SIMBOLOS_HABILITADOS
+    global ultimo_refresh
+    global SIMBOLOS_HABILITADOS
+    global INFO_SIMBOLOS
 
-    if time.time() - ultimo_refresh > 86400:  # 24 horas
-        info = client.get_exchange_info()
-        SIMBOLOS_HABILITADOS = {
-            s["symbol"]
-            for s in info["symbols"]
-            if (
-                s["status"] == "TRADING"
-                and "MARKET" in s["orderTypes"]
-            )
-        }
-        ultimo_refresh = time.time()
+    if time.time() - ultimo_refresh < 86400:
+        return
+
+    info = client.get_exchange_info()
+
+    simbolos = set()
+    informacion = {}
+
+    for s in info["symbols"]:
+
+        if (
+            s["status"] != "TRADING"
+            or "MARKET" not in s["orderTypes"]
+            or not s["symbol"].endswith("USDC")
+        ):
+            continue
+
+        simbolos.add(s["symbol"])
+
+        # Guardamos TODO el objeto
+        informacion[s["symbol"]] = s
+
+    SIMBOLOS_HABILITADOS = simbolos
+    INFO_SIMBOLOS = informacion
+
+    ultimo_refresh = time.time()
 
 def cargar_velas_iniciales(symbols):
     for symbol in symbols:
@@ -345,16 +367,100 @@ def stop_loss(precio_actual):
 def take_profit(precio_actual):
     return precio_actual / (1 - 0.001)**2
 
-def comprar(symbol, precio):
+def ajustar_quote_order_qty(symbol, cantidad):
+
+    info = INFO_SIMBOLOS[symbol]
+
+    precision = info["quoteAssetPrecision"]
+
+    print(f"Precisión {precision}")
+    
+    formato = Decimal(
+        "1." + "0"*precision
+    )
+    
+    print(f"Formato {formato}")
+
+    cantidad = Decimal(str(cantidad))
+
+    cantidad = cantidad.quantize(
+        formato,
+        rounding=ROUND_DOWN
+    )
+    
+    print(f"Cantidad {format(cantidad, 'f')}")
+
+    return format(cantidad, "f")
+
+def ajustar_cantidad_stepSize(symbol,cantidad):
+    
+    info = INFO_SIMBOLOS[symbol]
+
+    lot_filter = next(
+        f for f in info["filters"]
+        if f["filterType"] in ["LOT_SIZE", "MARKET_LOT_SIZE"]
+    )
+    
+    print(f"Filtro {lot_filter}")
+
+    step = Decimal(lot_filter["stepSize"])
+    min_qty = Decimal(lot_filter["minQty"])
+    max_qty = Decimal(lot_filter["maxQty"])
+
+    cantidad = Decimal(str(cantidad))
+
+    # Ajustar al múltiplo permitido
+    cantidad_ajustada = (
+        cantidad // step
+    ) * step
+
+    # Normalizar decimales
+    cantidad_ajustada = cantidad_ajustada.quantize(
+        step,
+        rounding=ROUND_DOWN
+    )
+    
+    print(f"Ajsute {format(cantidad_ajustada, 'f')}")
+
+    # Validar mínimo permitido
+    if cantidad_ajustada < min_qty:
+        raise ValueError(
+            f"Cantidad {cantidad_ajustada} menor que minQty {min_qty}"
+        )
+
+    # Validar máximo permitido
+    if cantidad_ajustada > max_qty:
+        raise ValueError(
+            f"Cantidad {cantidad_ajustada} mayor que maxQty {max_qty}"
+        )
+
+
+    return format(cantidad_ajustada, 'f')
+
+def comprar(symbol):
     # Aquí verificas tu estrategia
     
-    global crypto 
-    crypto = cantidad_comprar(precio_actual=precio) 
+    order = client.order_market_buy(
+        symbol=symbol,
+        quoteOrderQty=ajustar_quote_order_qty(symbol,usdc)
+    )
+    
+    activo_base = symbol.replace("USDC", "")  # o usa exchangeInfo para obtenerlo
+    
+    precio = float(order["fills"][0]["price"])
+    cantidad = float(order["executedQty"])
+    comision = sum(
+        float(fill["commission"])
+        for fill in order["fills"]
+        if fill["commissionAsset"] == activo_base
+    )  
+    cantidad_neta = (cantidad - comision)
     
     posiciones[symbol] = {
         "precio_compra": precio,
-        "cantidad": crypto,
-        #"capital_invertido": 5.0,
+        "cantidad": cantidad,
+        "cantidad_neta": cantidad_neta,
+        "capital_invertido": usdc,
         "take_profit": take_profit(precio_actual=precio),
         "stop_loss": stop_loss(precio_actual=precio),
         "fecha_compra": datetime.now(),
@@ -366,6 +472,7 @@ def comprar(symbol, precio):
         f"Precio de compra: {symbol} \n "
     )
     
+    print(order)
     print(posiciones)
     
 
@@ -387,14 +494,25 @@ def vender(symbol, precio,perdida):
             
     if venta_realizada:
         global usdc
-        usdc = cantidad_vender(precio_actual=precio)
+        
+        order = client.order_market_sell(
+            symbol=symbol,
+            quantity=ajustar_cantidad_stepSize(symbol,cantidad=posicion["cantidad_neta"])
+        )
+        
+        usdc_neto = (
+            float(order["cummulativeQuoteQty"])
+            - float(order["fills"][0]["commission"])
+        )
+        
+        usdc = usdc_neto
         
         del posiciones[symbol]
         remove_symbol(symbol)
         
         enviar_mensaje_telegram(
             f"===VENTA REALIZADA=== \n "
-            f"Balance: {usdc} \n "
+            f"Balance: {usdc_neto} \n "
         )
         
 def restart_socket():
@@ -452,7 +570,7 @@ def procesar(msg):
         if len(posiciones) < MAX_POSICIONES:
             if analizar_moneda(symbol,close, open_time, open_price, volume):
                 actualizar_simbolos(symbol)   
-                comprar(symbol, close)
+                comprar(symbol)
         if symbol in posiciones:
             vender(symbol,close,False)
             bloquear_simbolo_hasta_cierre(symbol,open_time)
