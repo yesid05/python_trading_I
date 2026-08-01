@@ -33,7 +33,6 @@ TAKE_PROFIT_PCT = 0.001
 MAX_POSICIONES = 1
 
 usdc = 20
-crypto = 0
 
 velas_memoria = {}
 
@@ -321,39 +320,9 @@ def remove_symbol(symbol):
         if symbol in  posiciones_abiertas:
             posiciones_abiertas.remove(symbol)
 
-def balance_usdc():
-    return float(usdc)
-
-def balance_crypto():
-    return float(crypto)
 
 def capital_por_operacion():
     return usdc / MAX_POSICIONES
-
-def calcular_usdc_comprar(balance_cripto, precio):
-    
-    dinero_bruto_venta = balance_cripto * precio
-    
-    return float(dinero_bruto_venta - calcular_comision(dinero_bruto_venta))
-
-def calcular_crypto_comprar(balance_usd, precio):
-    
-    dinero_para_comprar = balance_usd - calcular_comision(balance_usd)
-    
-    return float(dinero_para_comprar / precio)
-
-def cantidad_comprar(precio_actual):
-    
-    return calcular_crypto_comprar(
-            capital_por_operacion(),
-            precio_actual
-        )
-
-def cantidad_vender(precio_actual):
-    return calcular_usdc_comprar(
-        balance_crypto(),
-        precio_actual
-    )
 
 def calcular_comision(balance):
     return float(balance * 0.001)
@@ -364,8 +333,23 @@ def stop_loss(precio_actual):
     
     return precio_actual - distancia_al_stop_loss
 
-def take_profit(precio_actual):
-    return precio_actual / (1 - 0.001)**2
+def take_profit(
+    capital_gastado,
+    cantidad_vendible,
+    comision_compra=0.001,
+    comision_venta=0.001,
+    ganancia=0.001
+):
+    
+    costo_real = capital_gastado * (1 + comision_compra)
+
+    objetivo = costo_real * (1 + ganancia)
+
+    precio = objetivo / (
+        cantidad_vendible * (1 - comision_venta)
+    )
+
+    return precio
 
 def ajustar_quote_order_qty(symbol, cantidad):
 
@@ -439,15 +423,16 @@ def ajustar_cantidad_stepSize(symbol,cantidad):
 
 def comprar(symbol):
     # Aquí verificas tu estrategia
-    
+    global usdc
+    print(usdc)
     order = client.order_market_buy(
         symbol=symbol,
         quoteOrderQty=ajustar_quote_order_qty(symbol,usdc)
     )
-    
     activo_base = symbol.replace("USDC", "")  # o usa exchangeInfo para obtenerlo
     
     precio = float(order["fills"][0]["price"])
+    capital_invertido = float(order["cummulativeQuoteQty"])
     cantidad = float(order["executedQty"])
     comision = sum(
         float(fill["commission"])
@@ -455,13 +440,18 @@ def comprar(symbol):
         if fill["commissionAsset"] == activo_base
     )  
     cantidad_neta = (cantidad - comision)
+    cantidad_vendible = ajustar_cantidad_stepSize(symbol,cantidad=cantidad_neta)
+    usdc = usdc - capital_invertido
+    #precio_real = capital_invertido / cantidad_neta
     
     posiciones[symbol] = {
         "precio_compra": precio,
         "cantidad": cantidad,
         "cantidad_neta": cantidad_neta,
-        "capital_invertido": usdc,
-        "take_profit": take_profit(precio_actual=precio),
+        "cantidad_vendible": cantidad_vendible,
+        "capital_invertido": capital_invertido,
+        "capital_disponible": usdc,
+        "take_profit": take_profit(capital_gastado=capital_invertido,cantidad_vendible=float(cantidad_vendible)),
         "stop_loss": stop_loss(precio_actual=precio),
         "fecha_compra": datetime.now(),
         #"estado": "ABIERTA"
@@ -497,7 +487,7 @@ def vender(symbol, precio,perdida):
         
         order = client.order_market_sell(
             symbol=symbol,
-            quantity=ajustar_cantidad_stepSize(symbol,cantidad=posicion["cantidad_neta"])
+            quantity=posicion["cantidad_vendible"]
         )
         
         usdc_neto = (
@@ -505,14 +495,16 @@ def vender(symbol, precio,perdida):
             - float(order["fills"][0]["commission"])
         )
         
-        usdc = usdc_neto
+        print(order)
+        
+        usdc = usdc + usdc_neto
         
         del posiciones[symbol]
         remove_symbol(symbol)
         
         enviar_mensaje_telegram(
             f"===VENTA REALIZADA=== \n "
-            f"Balance: {usdc_neto} \n "
+            f"Balance: {usdc} \n "
         )
         
 def restart_socket():
