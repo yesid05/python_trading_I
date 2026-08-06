@@ -254,6 +254,12 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
             time.time() * 1000 - open_time
         ) / 1000  
         
+         # Volumen promedio de las ultimas tres velas cerradas
+        vol_promedio = (
+            sum(v["volume"] for v in ultimas_3)
+            / len(ultimas_3)
+        )
+        
         if tiempo_transcurrido > TIEMPO_MAXIMO_ENTRADA:
             
             # Tamaño de la vela
@@ -262,11 +268,7 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
                 / open_price
             ) * 100 
             
-            # Volumen promedio de las ultimas tres velas cerradas
-            vol_promedio = (
-                sum(v["volume"] for v in ultimas_3)
-                / len(ultimas_3)
-            )
+           
             
             if tres_verdes and velas_fuertes:
                 print("Tiempo máximo")
@@ -285,7 +287,7 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
                 print(f"Máximo {close > maximo} Close {close} Máximo {maximo}")
                 imprimir(ultimas_3)
                 print("=================")
-            return tres_verdes and velas_fuertes and close > maximo
+            return tres_verdes and velas_fuertes and close > maximo and volume > vol_promedio
 
     except Exception as e:
         print("Error:", e.with_traceback())
@@ -475,8 +477,13 @@ def vender(symbol, precio,perdida):
         posicion = posiciones[symbol]
 
         if precio >= posicion["take_profit"]:
-            print("Vender por Take Profit")
-            venta_realizada = True
+            
+            precio_promedio = estimar_precio_promedio_venta(symbol, float(posicion['cantidad_vendible']))
+            print(precio_promedio)
+            
+            if(precio_promedio['precio_promedio'] >= posicion["take_profit"] and precio_promedio['liquidez_completa']):
+                print("Vender por Take Profit")
+                venta_realizada = True
 
         elif precio <= posicion["stop_loss"] and perdida:
             print("Vender por Stop Loss")
@@ -506,6 +513,53 @@ def vender(symbol, precio,perdida):
             f"===VENTA REALIZADA=== \n "
             f"Balance: {usdc} \n "
         )
+
+def estimar_precio_promedio_venta(symbol, cantidad):
+
+    book = client.get_order_book(
+        symbol=symbol,
+        limit=100
+    )
+
+    cantidad_restante = float(cantidad)
+
+    importe_total = 0.0
+
+    for precio, volumen in book["bids"]:
+
+        precio = float(precio)
+        volumen = float(volumen)
+
+        vendido = min(
+            cantidad_restante,
+            volumen
+        )
+
+        importe_total += vendido * precio
+
+        cantidad_restante -= vendido
+
+        if cantidad_restante <= 0:
+            break
+
+    cantidad_vendida = cantidad - cantidad_restante
+
+    if cantidad_vendida == 0:
+        return None
+
+    precio_promedio = (
+        importe_total
+        /
+        cantidad_vendida
+    )
+
+    return {
+        "precio_promedio": precio_promedio,
+        "importe_total": importe_total,
+        "cantidad_vendida": cantidad_vendida,
+        "cantidad_faltante": cantidad_restante,
+        "liquidez_completa": cantidad_restante == 0
+    }
         
 def restart_socket():
     
