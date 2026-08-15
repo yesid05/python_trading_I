@@ -5,6 +5,7 @@ from decouple import config
 from binance.client import Client
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from binance import ThreadedWebsocketManager
+from binance.exceptions import BinanceAPIException, BinanceOrderException, BinanceRequestException
 from threading import Event
 from threading import Lock
 from threading import Thread
@@ -17,7 +18,7 @@ from datetime import datetime
 import time
 
 import math
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal,InvalidOperation, ROUND_DOWN
 
 API_KEY = config("API_KEY")
 API_SECRET = config("API_SECRET")
@@ -56,21 +57,44 @@ client = Client(API_KEY, API_SECRET)
 client.API_URL = "https://demo-api.binance.com/api"
 
 def esperar_hasta_siguiente_intervalo(intervalo_minutos):
-    ahora = datetime.now()
+    try:
+        if not isinstance(intervalo_minutos, int):
+            raise TypeError("❌ El intervalo debe ser un número.")
 
-    segundos_restantes = (
-        (intervalo_minutos - ahora.minute % intervalo_minutos) * 60
-        - ahora.second
-        - ahora.microsecond / 1_000_000
-    )
+        if intervalo_minutos <= 0:
+            raise ValueError("❌ El intervalo debe ser mayor que 0.")
 
-    if segundos_restantes <= 0:
-        segundos_restantes += intervalo_minutos * 60
+        ahora = datetime.now()
 
-    print(f"Esperando {segundos_restantes:.2f} segundos...")
+        segundos_restantes = (
+            (intervalo_minutos - ahora.minute % intervalo_minutos) * 60
+            - ahora.second
+            - ahora.microsecond / 1_000_000
+        )
 
-    time.sleep(segundos_restantes + 1)
+        if segundos_restantes <= 0:
+            segundos_restantes += intervalo_minutos * 60
 
+        print(f"Esperando {segundos_restantes:.2f} segundos...")
+
+        time.sleep(segundos_restantes + 1)
+
+    except TypeError as e:
+        print(f"❌ Error de tipo: {e}")
+
+    except ValueError as e:
+        print(f"❌ Valor inválido: {e}")
+
+    except OverflowError as e:
+        print(f"❌ El intervalo es demasiado grande: {e}")
+
+    except KeyboardInterrupt:
+        print("\n❌ Espera interrumpida por el usuario.")
+
+    except Exception as e:
+        print(f"❌ Error inesperado en esperar_hasta_siguiente_intervalo({intervalo_minutos}): {e}")
+        enviar_mensaje_telegram(f"Error inesperado en esperar_hasta_siguiente_intervalo({intervalo_minutos}): {e}")
+        
 def actualizar_exchange_info():
     global ultimo_refresh
     global SIMBOLOS_HABILITADOS
@@ -79,33 +103,61 @@ def actualizar_exchange_info():
     if time.time() - ultimo_refresh < 86400:
         return
 
-    info = client.get_exchange_info()
+    try:
+        info = client.get_exchange_info()
 
-    simbolos = set()
-    informacion = {}
+        if not info or "symbols" not in info:
+            raise ValueError("La respuesta de exchange_info no contiene 'symbols'")
 
-    for s in info["symbols"]:
+        simbolos = set()
+        informacion = {}
 
-        if (
-            s["status"] != "TRADING"
-            or "MARKET" not in s["orderTypes"]
-            or not s["symbol"].endswith("USDC")
-        ):
-            continue
+        for s in info["symbols"]:
+            try:
+                if (
+                    s.get("status") != "TRADING"
+                    or "MARKET" not in s.get("orderTypes", [])
+                    or not s.get("symbol", "").endswith("USDC")
+                ):
+                    continue
 
-        simbolos.add(s["symbol"])
+                simbolos.add(s["symbol"])
+                informacion[s["symbol"]] = s
+            except BinanceAPIException as e:
+                print("❌ Error de la API de Binance")
+                print(f"Código: {e.code}")
+                print(f"Mensaje: {e.message}")
+                
+                enviar_mensaje_telegram(f"Error de la API de Binance\nCódigo {e.code}\nMensaje {e.message}")
+                
+                continue
+            except BinanceRequestException as e:
+                print(f"❌ Error de conexión con Binance: Symbol {s} Mensaje {e}")
+            
+                enviar_mensaje_telegram(f"Error de conexión con Binance: Symbol {s} Mensaje {e}")
+                
+                continue
+            except (KeyError, TypeError) as e:
+                print(f"❌ Error de datos: Symbol {s} Mensaje {e}")
+            
+                enviar_mensaje_telegram(f"Error de datos: Symbol {s} Mensaje {e}")
+                
+                continue
 
-        # Guardamos TODO el objeto
-        informacion[s["symbol"]] = s
+        # Solo actualizamos las variables globales si todo salió bien
+        SIMBOLOS_HABILITADOS = simbolos
+        INFO_SIMBOLOS = informacion
+        ultimo_refresh = time.time()
 
-    SIMBOLOS_HABILITADOS = simbolos
-    INFO_SIMBOLOS = informacion
+        print(f"✅ Exchange info actualizado: {len(simbolos)} símbolos")
 
-    ultimo_refresh = time.time()
+    except Exception as e:
+        print(f"❌ Error inesperado en actualizar_exchange_info(): {e}")
+        
+        enviar_mensaje_telegram(f"Error inesperado en actualizar_exchange_info(): {e}")
 
 def cargar_velas_iniciales(symbols):
     for symbol in symbols:
-
         try:
             klines = client.get_klines(
                 symbol=symbol,
@@ -113,12 +165,26 @@ def cargar_velas_iniciales(symbols):
                 limit=4
             )
 
+            if not klines:                
+                print(f"⚠️ Error Binance no devolvió velas para {symbol}")
+                
+                enviar_mensaje_telegram(f"Error Binance no devolvió velas para {symbol}")
+                
+                continue
+
+            # Eliminamos la última vela porque puede estar todavía abierta
             klines.pop()
-            
+
+            if len(klines) < 3:                
+                print(f"⚠️ Error No hay suficientes velas para {symbol}")
+                
+                enviar_mensaje_telegram(f"Error No hay suficientes velas para {symbol}")
+                
+                continue
+
             velas = deque(maxlen=3)
 
             for k in klines:
-
                 velas.append({
                     "open_time": k[0],
                     "open": float(k[1]),
@@ -127,90 +193,204 @@ def cargar_velas_iniciales(symbols):
                     "close": float(k[4]),
                     "volume": float(k[5])
                 })
+
             with symbols_lock:
                 velas_memoria[symbol] = velas
+
+        except BinanceAPIException as e:
+            print("❌ Error de la API de Binance")
+            print(f"Código: {e.code}")
+            print(f"Mensaje: {e.message}")
+            
+            enviar_mensaje_telegram(f"Error de la API de Binance\nCódigo {e.code}\nMensaje {e.message}")
+            
+            continue
+
+        except BinanceRequestException as e:
+            print(f"❌ Error de conexión con Binance: Symbol {symbol} Mensaje {e}")
+            
+            enviar_mensaje_telegram(f"Error de conexión con Binance: Symbol {symbol} Mensaje {e}")
+            
+            continue
+
+        except (ValueError, TypeError, IndexError) as e:
+            print(f"❌ Error de datos: Symbol {symbol} Mensaje {e}")
+            
+            enviar_mensaje_telegram(f"Error de datos: Symbol {symbol} Mensaje {e}")
+            
+            continue
+
         except Exception as e:
-            print(f"Error cargando {symbol}: {e}")
+            print(f"❌ Error inesperado en cargar_velas_iniciales({symbol}): {e}")
+            
+            enviar_mensaje_telegram(f"Error inesperado en cargar_velas_iniciales({symbol}): {e}")
+            
             continue
 
 def actualizar_vela(symbol, kline):
-    with symbols_lock:
-        velas_memoria[symbol].append({
-            "open_time": kline["t"],
-            "open": float(kline["o"]),
-            "high": float(kline["h"]),
-            "low": float(kline["l"]),
-            "close": float(kline["c"]),
-            "volume": float(kline["v"])
-        })
-    
+    try:
+        campos_requeridos = ["t", "o", "h", "l", "c", "v"]
+
+        # Validar campos
+        for campo in campos_requeridos:
+            if campo not in kline:
+                
+                print(f"❌ Kline inválida para {symbol}: falta '{campo}'")
+                
+                enviar_mensaje_telegram(f"Kline inválida para {symbol}: falta '{campo}'")
+                
+                return
+
+        # Preparar la vela
+        try:
+            vela = {
+                "open_time": kline["t"],
+                "open": float(kline["o"]),
+                "high": float(kline["h"]),
+                "low": float(kline["l"]),
+                "close": float(kline["c"]),
+                "volume": float(kline["v"])
+            }
+        except (TypeError, ValueError) as e:
+            
+            print(f"❌ Datos numéricos inválidos para {symbol}: {e}")
+            
+            enviar_mensaje_telegram(f"Datos numéricos inválidos para {symbol}: {e}")
+            
+            return
+
+        # Modificar memoria de forma segura
+        with symbols_lock:
+            if symbol not in velas_memoria:
+                
+                print(f"❌ Símbolo no encontrado en velas_memoria: {symbol}")
+                
+                enviar_mensaje_telegram(f"Símbolo no encontrado en velas_memoria: {symbol}")
+                
+                return
+
+            velas_memoria[symbol].append(vela)
+
+    except Exception as e:
+        print(f"❌ Error inesperado en actualizar_vela({symbol}): {e}")
+        enviar_mensaje_telegram(f"Error inesperado en actualizar_vela({symbol}): {e}")
+
 def obtener_top20_monedas():
+    try:
+        tickers = client.get_ticker()
+    except Exception as e:
         
-    tickers = client.get_ticker()
+        print(f"❌ Error obteniendo tickers: {e}")
+        
+        enviar_mensaje_telegram(f"Error obteniendo tickers: {e}")
+        
+        return []
 
     monedas = []
 
     for t in tickers:
-        
-        symbol = t["symbol"]
-        
-        if symbol not in SIMBOLOS_HABILITADOS:
+        try:
+            symbol = t["symbol"]
+
+            if symbol not in SIMBOLOS_HABILITADOS:
+                continue
+
+            # Solo monedas USDC
+            if not symbol.endswith("USDC"):
+                continue
+
+            # Solo sobreviven las que negociaron más de 1 millón de USDC
+            quote_volume = float(t["quoteVolume"])
+            if quote_volume < 1_00_000:
+                continue
+
+            # Elimina monedas prácticamente planas
+            price_change = float(t["priceChangePercent"])
+            if price_change < 3:
+                continue
+
+            monedas.append({
+                "symbol": symbol,
+                "change": price_change,
+                "volume": quote_volume
+            })
+
+        except KeyError as e:
+            
+            print(f"❌ Ticker con campo faltante: {e}. Ticker: {t}")
+            
+            enviar_mensaje_telegram(f"Ticker con campo faltante: {e}. Ticker: {t}")
+            
             continue
 
-        #Solo monedas usdc
-        if not symbol.endswith("USDC"):
+        except (TypeError, ValueError) as e:
+            
+            print(f"❌ Ticker con datos inválidos: {e}. Ticker: {t}")
+            
+            enviar_mensaje_telegram(f"Ticker con datos inválidos: {e}. Ticker: {t}")
+            
             continue
 
-        #Solo sobreviven las que negociaron más de un millón de USDC.
-        if float(t["quoteVolume"]) < 1_00_000:
+        except Exception as e:
+            
+            print(f"❌ Error procesando ticker {t}: {e}")
+            
+            enviar_mensaje_telegram(f"Error procesando ticker {t}: {e}")
+            
             continue
-        
-        #Así eliminas monedas prácticamente planas.
-        if float(t["priceChangePercent"]) < 3:
-            continue
-
-        monedas.append({
-            "symbol": t["symbol"],
-            "change": float(t["priceChangePercent"]),
-            "volume": float(t["quoteVolume"])
-        })
 
     monedas.sort(
         key=lambda x: x["change"],
         reverse=True
     )
-    
+
     return monedas[:20]
 
 def actualizar_top20():
-
     global symbols_socket
 
-    monedas = obtener_top20_monedas()
+    try:
+        monedas = obtener_top20_monedas()
 
-    imprimir(monedas)
+        if not monedas:
+            imprimir("No se pudo obtener el TOP 20 de monedas.")
+            return
 
-    nuevo_top20 = {
-        moneda["symbol"]
-        for moneda in monedas
-    }
+        imprimir(monedas)
 
-    nuevos_symbols = nuevo_top20 | posiciones_abiertas
-    
-    agregados = nuevos_symbols - symbols_socket
-    eliminados = symbols_socket - nuevos_symbols
+        nuevo_top20 = {
+            moneda["symbol"]
+            for moneda in monedas
+            if "symbol" in moneda
+        }
 
-    if agregados or eliminados:
+        nuevos_symbols = nuevo_top20 | posiciones_abiertas
+
+        agregados = nuevos_symbols - symbols_socket
+        eliminados = symbols_socket - nuevos_symbols
+
+        if agregados or eliminados:
+
+            if agregados:
+                cargar_velas_iniciales(agregados)
+
+            with symbols_lock:
+                for symbol in eliminados:
+                    velas_memoria.pop(symbol, None)
+
+                symbols_socket = nuevos_symbols
+
+            restart_socket()
+
+    except KeyError as e:
+        print(f"❌ Error: falta una clave esperada en los datos: {e}")
         
-        cargar_velas_iniciales(agregados)
+        enviar_mensaje_telegram(f"Error: falta una clave esperada en los datos: {e}")
+
+    except Exception as e:
+        print(f"❌ Error inesperado en actualizar_top20(): {e}")
         
-        with symbols_lock:
-            for symbol in eliminados:
-                velas_memoria.pop(symbol, None)
-
-            symbols_socket = nuevos_symbols
-
-        restart_socket()
+        enviar_mensaje_telegram(f"Error inesperado en actualizar_top20(): {e}")
 
 #Paso 1. Crear una función que analice un símbolo
 
@@ -287,7 +467,7 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
                 print(f"Máximo {close > maximo} Close {close} Máximo {maximo}")
                 imprimir(ultimas_3)
                 print("=================")
-            return tres_verdes and velas_fuertes and close > maximo and volume > vol_promedio
+            return tres_verdes and velas_fuertes and close > maximo
 
     except Exception as e:
         print("Error:", e.with_traceback())
@@ -378,212 +558,398 @@ def ajustar_quote_order_qty(symbol, cantidad):
 
     return format(cantidad, "f")
 
-def ajustar_cantidad_stepSize(symbol,cantidad):
-    
-    info = INFO_SIMBOLOS[symbol]
+def ajustar_cantidad_stepSize(symbol, cantidad):
 
-    lot_filter = next(
-        f for f in info["filters"]
-        if f["filterType"] in ["LOT_SIZE", "MARKET_LOT_SIZE"]
-    )
-    
-    print(f"Filtro {lot_filter}")
+    try:
+        # Validar que exista el símbolo
+        if symbol not in INFO_SIMBOLOS:
+            raise KeyError(
+                f"❌ El símbolo '{symbol}' no existe en INFO_SIMBOLOS"
+            )
 
-    step = Decimal(lot_filter["stepSize"])
-    min_qty = Decimal(lot_filter["minQty"])
-    max_qty = Decimal(lot_filter["maxQty"])
+        info = INFO_SIMBOLOS[symbol]
 
-    cantidad = Decimal(str(cantidad))
-
-    # Ajustar al múltiplo permitido
-    cantidad_ajustada = (
-        cantidad // step
-    ) * step
-
-    # Normalizar decimales
-    cantidad_ajustada = cantidad_ajustada.quantize(
-        step,
-        rounding=ROUND_DOWN
-    )
-    
-    print(f"Ajsute {format(cantidad_ajustada, 'f')}")
-
-    # Validar mínimo permitido
-    if cantidad_ajustada < min_qty:
-        raise ValueError(
-            f"Cantidad {cantidad_ajustada} menor que minQty {min_qty}"
+        # Buscar filtro de cantidad
+        lot_filter = next(
+            (
+                f for f in info["filters"]
+                if f["filterType"] in ["LOT_SIZE", "MARKET_LOT_SIZE"]
+            ),
+            None
         )
 
-    # Validar máximo permitido
-    if cantidad_ajustada > max_qty:
-        raise ValueError(
-            f"Cantidad {cantidad_ajustada} mayor que maxQty {max_qty}"
+        if lot_filter is None:
+            raise ValueError(
+                f"❌ El símbolo '{symbol}' no tiene filtro LOT_SIZE ni MARKET_LOT_SIZE"
+            )
+
+        print(f"Filtro {lot_filter}")
+
+        # Obtener parámetros del filtro
+        try:
+            step = Decimal(lot_filter["stepSize"])
+            min_qty = Decimal(lot_filter["minQty"])
+            max_qty = Decimal(lot_filter["maxQty"])
+        except KeyError as e:
+            print(f"❌ El filtro de '{symbol}' no contiene el campo requerido: {e}")
+            enviar_mensaje_telegram(f"El filtro de '{symbol}' no contiene el campo requerido: {e}")
+        except InvalidOperation as e:
+            print(f"❌ Los valores de cantidad del símbolo '{symbol}' no son decimales válidos")
+            enviar_mensaje_telegram(f"Los valores de cantidad del símbolo '{symbol}' no son decimales válidos")
+        # Convertir cantidad
+        try:
+            cantidad = Decimal(str(cantidad))
+        except (InvalidOperation, ValueError, TypeError) as e:
+            print(f"❌ La cantidad '{cantidad}' no es válida")
+            enviar_mensaje_telegram(f"La cantidad '{cantidad}' no es válida")
+
+        # Validar cantidad positiva
+        if cantidad <= 0:
+            raise ValueError(
+                f"❌ La cantidad debe ser mayor que 0. Recibido: {cantidad}"
+            )
+
+        # Ajustar al múltiplo permitido
+        cantidad_ajustada = (
+            cantidad // step
+        ) * step
+
+        # Normalizar decimales
+        cantidad_ajustada = cantidad_ajustada.quantize(
+            step,
+            rounding=ROUND_DOWN
         )
 
+        print(f"Ajuste {format(cantidad_ajustada, 'f')}")
 
-    return format(cantidad_ajustada, 'f')
+        # Validar mínimo permitido
+        if cantidad_ajustada < min_qty:
+            raise ValueError(
+                f"❌ Cantidad ajustada {cantidad_ajustada} menor que minQty {min_qty}"
+            )
+
+        # Validar máximo permitido
+        if cantidad_ajustada > max_qty:
+            raise ValueError(
+                f"❌ Cantidad ajustada {cantidad_ajustada} mayor que maxQty {max_qty}"
+            )
+
+        return format(cantidad_ajustada, "f")
+
+    except (KeyError, ValueError, InvalidOperation) as e:
+        print(f"❌ Error ajustando cantidad para {symbol}: {e}")        
+        enviar_mensaje_telegram(f"Error ajustando cantidad para {symbol}: {e}")
+
+    except Exception as e:
+        print(f"❌ Error inesperado ajustando cantidad ajustar_cantidad_stepSize({symbol}): {e}")        
+        enviar_mensaje_telegram(f"Error inesperado ajustando cantidad ajustar_cantidad_stepSize({symbol}): {e}")
 
 def comprar(symbol):
-    # Aquí verificas tu estrategia
-    global usdc
-    print(usdc)
-    order = client.order_market_buy(
-        symbol=symbol,
-        quoteOrderQty=ajustar_quote_order_qty(symbol,usdc)
-    )
-    activo_base = symbol.replace("USDC", "")  # o usa exchangeInfo para obtenerlo
     
-    precio = float(order["fills"][0]["price"])
-    capital_invertido = float(order["cummulativeQuoteQty"])
-    cantidad = float(order["executedQty"])
-    comision = sum(
-        float(fill["commission"])
-        for fill in order["fills"]
-        if fill["commissionAsset"] == activo_base
-    )  
-    cantidad_neta = (cantidad - comision)
-    cantidad_vendible = ajustar_cantidad_stepSize(symbol,cantidad=cantidad_neta)
-    usdc = usdc - capital_invertido
-    #precio_real = capital_invertido / cantidad_neta
-    
-    posiciones[symbol] = {
-        "precio_compra": precio,
-        "cantidad": cantidad,
-        "cantidad_neta": cantidad_neta,
-        "cantidad_vendible": cantidad_vendible,
-        "capital_invertido": capital_invertido,
-        "capital_disponible": usdc,
-        "take_profit": take_profit(capital_gastado=capital_invertido,cantidad_vendible=float(cantidad_vendible)),
-        "stop_loss": stop_loss(precio_actual=precio),
-        "fecha_compra": datetime.now(),
-        #"estado": "ABIERTA"
-    }
-    
-    enviar_mensaje_telegram(
-        f"===COMPRA REALIZADA=== \n "
-        f"Precio de compra: {symbol} \n "
-    )
-    
-    print(order)
-    print(posiciones)
-    
-
-def vender(symbol, precio,perdida):
-    
-    venta_realizada = False
-    
-    if symbol in posiciones:
-
-        posicion = posiciones[symbol]
-
-        if precio >= posicion["take_profit"]:
-            
-            precio_promedio = estimar_precio_promedio_venta(symbol, float(posicion['cantidad_vendible']))
-            print(precio_promedio)
-            
-            if(precio_promedio['precio_promedio'] >= posicion["take_profit"] and precio_promedio['liquidez_completa']):
-                print("Vender por Take Profit")
-                venta_realizada = True
-
-        elif precio <= posicion["stop_loss"] and perdida:
-            print("Vender por Stop Loss")
-            venta_realizada = True
-            
-    if venta_realizada:
+    try:
+        # Aquí verificas tu estrategia
         global usdc
-        
-        order = client.order_market_sell(
+        print(usdc)
+        order = client.order_market_buy(
             symbol=symbol,
-            quantity=posicion["cantidad_vendible"]
+            quoteOrderQty=ajustar_quote_order_qty(symbol,usdc)
         )
+        activo_base = symbol.replace("USDC", "")  # o usa exchangeInfo para obtenerlo
         
-        usdc_neto = (
-            float(order["cummulativeQuoteQty"])
-            - float(order["fills"][0]["commission"])
+        precio = float(order["fills"][0]["price"])
+        capital_invertido = float(order["cummulativeQuoteQty"])
+        cantidad = float(order["executedQty"])
+        comision = sum(
+            float(fill["commission"])
+            for fill in order["fills"]
+            if fill["commissionAsset"] == activo_base
+        )  
+        cantidad_neta = (cantidad - comision)
+        cantidad_vendible = ajustar_cantidad_stepSize(symbol,cantidad=cantidad_neta)
+        usdc = usdc - capital_invertido
+        #precio_real = capital_invertido / cantidad_neta
+        
+        posiciones[symbol] = {
+            "precio_compra": precio,
+            "cantidad": cantidad,
+            "cantidad_neta": cantidad_neta,
+            "cantidad_vendible": cantidad_vendible,
+            "capital_invertido": capital_invertido,
+            "capital_disponible": usdc,
+            "take_profit": take_profit(capital_gastado=capital_invertido,cantidad_vendible=float(cantidad_vendible)),
+            "stop_loss": stop_loss(precio_actual=precio),
+            "fecha_compra": datetime.now(),
+            #"estado": "ABIERTA"
+        }
+        
+        enviar_mensaje_telegram(
+            f"===COMPRA REALIZADA=== \n "
+            f"Precio de compra: {symbol} \n "
         )
         
         print(order)
+        print(posiciones)
         
-        usdc = usdc + usdc_neto
+        return True
+    
+    except BinanceAPIException as e:
+        print("❌ Error de la API de Binance")
+        print(f"Código: {e.code}")
+        print(f"Mensaje: {e.message}")
         
-        del posiciones[symbol]
-        remove_symbol(symbol)
+        enviar_mensaje_telegram(f"Error de la API de Binance\nCódigo {e.code}\nMensaje {e.message}")
         
-        enviar_mensaje_telegram(
-            f"===VENTA REALIZADA=== \n "
-            f"Balance: {usdc} \n "
-        )
+        return False
+
+    except BinanceOrderException as e:
+        print("❌ Error al crear la orden")
+        print(f"Código: {e.code}")
+        print(f"Mensaje: {e.message}")
+        
+        enviar_mensaje_telegram(f"Error al crear la orden\nCódigo {e.code}\nMensaje {e.message}")
+        
+        return False
+
+    except Exception as e:
+        print("❌ Error inesperado")
+        print(f"Tipo: {type(e).__name__}")
+        print(f"Mensaje: {e}")
+        
+        enviar_mensaje_telegram(f"Error inesperado\nTipo {type(e).__name__}\nMensaje {e}")
+        
+        return False
+
+def vender(symbol, precio,perdida):
+    
+    try:
+        venta_realizada = False
+        
+        if symbol in posiciones:
+
+            posicion = posiciones[symbol]
+
+            if precio >= posicion["take_profit"]:
+                
+                precio_promedio = estimar_precio_promedio_venta(symbol, float(posicion['cantidad_vendible']))
+                print(precio_promedio)
+                
+                if(precio_promedio['precio_promedio'] >= posicion["take_profit"] and precio_promedio['liquidez_completa']):
+                    print("Vender por Take Profit")
+                    venta_realizada = True
+
+            elif precio <= posicion["stop_loss"] and perdida:
+                print("Vender por Stop Loss")
+                venta_realizada = True
+                
+        if venta_realizada:
+            global usdc
+            
+            order = client.order_market_sell(
+                symbol=symbol,
+                quantity=posicion["cantidad_vendible"]
+            )
+            
+            usdc_neto = (
+                float(order["cummulativeQuoteQty"])
+                - float(order["fills"][0]["commission"])
+            )
+            
+            print(order)
+            
+            usdc = usdc + usdc_neto
+            
+            del posiciones[symbol]
+            remove_symbol(symbol)
+            
+            enviar_mensaje_telegram(
+                f"===VENTA REALIZADA=== \n "
+                f"Balance: {usdc} \n "
+            )
+            
+            return venta_realizada
+            
+    except BinanceAPIException as e:
+        print("❌ Error de la API de Binance")
+        print(f"Código: {e.code}")
+        print(f"Mensaje: {e.message}")
+        
+        enviar_mensaje_telegram(f"Error de la API de Binance\nCódigo {e.code}\nMensaje {e.message}")
+        
+        return False
+
+    except BinanceOrderException as e:
+        print("❌ Error al crear la orden de venta")
+        print(f"Código: {e.code}")
+        print(f"Mensaje: {e.message}")
+        
+        enviar_mensaje_telegram(f"Error al crear la orden de venta\nCódigo {e.code}\nMensaje {e.message}")
+
+        return False
+
+    except Exception as e:
+        print("❌ Error inesperado")
+        print(f"Tipo: {type(e).__name__}")
+        print(f"Mensaje: {e}")
+        
+        enviar_mensaje_telegram(f"Error inesperado\nTipo {type(e).__name__}\nMensaje {e}")
+
+        return False
 
 def estimar_precio_promedio_venta(symbol, cantidad):
+    try:
+        cantidad = float(cantidad)
 
-    book = client.get_order_book(
-        symbol=symbol,
-        limit=100
-    )
+        if cantidad <= 0:
+            raise ValueError(
+                f"La cantidad debe ser mayor que 0. Recibido: {cantidad}"
+            )
 
-    cantidad_restante = float(cantidad)
+        # Obtener order book
+        try:
+            book = client.get_order_book(
+                symbol=symbol,
+                limit=100
+            )
+        except Exception as e:
+            
+            print(f"❌ Error obteniendo order book de {symbol}: {e}")
+            
+            enviar_mensaje_telegram(f"Error obteniendo order book de {symbol}\nMensaje {e}")
+            
+            return None
 
-    importe_total = 0.0
+        # Validar respuesta
+        if not book or "bids" not in book:
+            print(f"❌ Order book inválido para {symbol}: {book}")
+            
+            enviar_mensaje_telegram(f"Order book inválido para {symbol}: {book}")
+            
+            return None
 
-    for precio, volumen in book["bids"]:
+        cantidad_restante = cantidad
+        importe_total = 0.0
 
-        precio = float(precio)
-        volumen = float(volumen)
+        for precio, volumen in book["bids"]:
 
-        vendido = min(
-            cantidad_restante,
-            volumen
+            try:
+                precio = float(precio)
+                volumen = float(volumen)
+            except (ValueError, TypeError) as e:
+                print(
+                    f"❌ Error convirtiendo bid de {symbol}: "
+                    f"precio={precio}, volumen={volumen}, error={e}"
+                )
+                
+                enviar_mensaje_telegram(
+                    f"Error convirtiendo bid de {symbol}:\n"
+                    f"precio={precio}, volumen={volumen}, error={e}"
+                )
+                
+                continue
+
+            if precio <= 0 or volumen <= 0:
+                continue
+
+            vendido = min(
+                cantidad_restante,
+                volumen
+            )
+
+            importe_total += vendido * precio
+            cantidad_restante -= vendido
+
+            if cantidad_restante <= 0:
+                cantidad_restante = 0.0
+                break
+
+        cantidad_vendida = cantidad - cantidad_restante
+
+        # No hubo liquidez
+        if cantidad_vendida <= 0:
+            return {
+                "precio_promedio": None,
+                "importe_total": 0.0,
+                "cantidad_vendida": 0.0,
+                "cantidad_faltante": cantidad,
+                "liquidez_completa": False
+            }
+
+        precio_promedio = (
+            importe_total / cantidad_vendida
         )
 
-        importe_total += vendido * precio
+        return {
+            "precio_promedio": precio_promedio,
+            "importe_total": importe_total,
+            "cantidad_vendida": cantidad_vendida,
+            "cantidad_faltante": cantidad_restante,
+            "liquidez_completa": cantidad_restante <= 0
+        }
 
-        cantidad_restante -= vendido
-
-        if cantidad_restante <= 0:
-            break
-
-    cantidad_vendida = cantidad - cantidad_restante
-
-    if cantidad_vendida == 0:
+    except ValueError as e:
+        print(f"❌ Cantidad inválida para {symbol}: {e}")
+        
+        enviar_mensaje_telegram(f"Cantidad inválida para {symbol}:\nMensaje {e}")
+        
         return None
 
-    precio_promedio = (
-        importe_total
-        /
-        cantidad_vendida
-    )
-
-    return {
-        "precio_promedio": precio_promedio,
-        "importe_total": importe_total,
-        "cantidad_vendida": cantidad_vendida,
-        "cantidad_faltante": cantidad_restante,
-        "liquidez_completa": cantidad_restante == 0
-    }
+    except Exception as e:
+        print(
+            f"❌ Error inesperado en "
+            f"estimar_precio_promedio_venta({symbol}): {e}"
+        )
         
+        enviar_mensaje_telegram(f"Error inesperado en estimar_precio_promedio_venta({symbol}):\nMensaje {e}")
+        
+        return None
+  
 def restart_socket():
-    
     global conn_key
 
-    with symbols_lock:
+    try:
+        with symbols_lock:
+            symbols = symbols_socket.copy()
+            streams = [
+                f"{symbol.lower()}@kline_{INTERVAL}"
+                for symbol in symbols
+            ]
+
+        # Detener el socket anterior
+        if conn_key:
+            try:
+                twm.stop_socket(conn_key)
+            except Exception as e:
+                print(f"❌ Error al detener el socket anterior:")
+                print(f"Tipo: {type(e).__name__}")
+                print(f"Mensaje: {e}")
+                
+                enviar_mensaje_telegram(f"Error al detener el socket anterior\nTipo {type(e).__name__}\nMensaje {e}")
+
+        # Si no hay streams, no iniciar uno nuevo
+        if not streams:
+            conn_key = None
+            return
+
+        # Crear el nuevo socket
+        try:
+            conn_key = twm.start_multiplex_socket(
+                callback=recibir_mensaje,
+                streams=streams
+            )
+        except Exception as e:
+            conn_key = None
+            print(f"❌ Error al iniciar el socket:")
+            print(f"Tipo: {type(e).__name__}")
+            print(f"Mensaje: {e}")
+            
+            enviar_mensaje_telegram(f"Error al iniciar el socket:\nTipo {type(e).__name__}\nMensaje {e}")
+
+    except Exception as e:
+        print(f"❌ Error inesperado en restart_socket():")
+        print(f"Tipo: {type(e).__name__}")
+        print(f"Mensaje: {e}")
         
-        symbols = symbols_socket.copy()
-        streams = [
-            f"{symbol.lower()}@kline_{INTERVAL}"
-            for symbol in symbols
-        ]
-
-    if conn_key:
-        twm.stop_socket(conn_key)
-
-    if not streams:
-        conn_key = None
-        return
-
-    conn_key = twm.start_multiplex_socket(
-        callback=recibir_mensaje,
-        streams=streams
-    )
+        enviar_mensaje_telegram(f"Error inesperado en restart_socket():\nTipo {type(e).__name__}\nMensaje {e}")
 
 def recibir_mensaje(msg):
     colaMsg.put(msg)
@@ -630,8 +996,12 @@ def procesar(msg):
                 
         
     except Exception as e:
-        print("Error:", e.with_traceback())
-        enviar_mensaje_telegram("App detenida")
+        
+        print(f"❌ Error inesperado en procesar la vela")
+        print(f"Tipo: {type(e).__name__}")
+        print(f"Mensaje: {e}")
+        
+        enviar_mensaje_telegram("Error inesperado en procesar la vela")
     
 
 twm = ThreadedWebsocketManager(
@@ -674,11 +1044,12 @@ def procesar_cola():
             procesar(msg)
 
         except Exception as e:
-            print(f"Error procesando mensaje: {e}")
-            traceback.print_exc()
+            print(f"❌ Error procesando mensaje:")
+            print(f"Tipo: {type(e).__name__}")
+            print(f"Mensaje: {e}")
 
             enviar_mensaje_telegram(
-                f"Error en procesar:\n{type(e).__name__}\n{e}"
+                f"Error en procesar mensaje:\n{e}"
             )
 
         finally:
@@ -701,7 +1072,9 @@ while True:
 
     except Exception as e:
 
-        print(e)
+        print(f"❌ Error ciclo principal:")
+        print(f"Tipo: {type(e).__name__}")
+        print(f"Mensaje: {e}")
 
         enviar_mensaje_telegram(
             f"Error ciclo principal\n{e}"
