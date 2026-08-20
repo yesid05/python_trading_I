@@ -33,9 +33,17 @@ USD = "USDC"
 TAKE_PROFIT_PCT = 0.001
 MAX_POSICIONES = 1
 
+ATR_PERIODO = 14
+ATR_VALORES_MEMORIA = 4
+ATR_PENDIENTE_MINIMA = 0.01
+
+VELAS_MEMORIA = ATR_PERIODO + ATR_VALORES_MEMORIA
+
 usdc = 20
 
 velas_memoria = {}
+atr_memoria = {}
+pendiente_atr_memoria = {}
 
 symbols_lock = Lock()
 
@@ -162,7 +170,7 @@ def cargar_velas_iniciales(symbols):
             klines = client.get_klines(
                 symbol=symbol,
                 interval=INTERVAL,
-                limit=4
+                limit=VELAS_MEMORIA + 1
             )
 
             if not klines:                
@@ -175,14 +183,14 @@ def cargar_velas_iniciales(symbols):
             # Eliminamos la última vela porque puede estar todavía abierta
             klines.pop()
 
-            if len(klines) < 3:                
+            if len(klines) < VELAS_MEMORIA:                
                 print(f"⚠️ Error No hay suficientes velas para {symbol}")
                 
                 enviar_mensaje_telegram(f"Error No hay suficientes velas para {symbol}")
                 
                 continue
 
-            velas = deque(maxlen=3)
+            velas = deque(maxlen=VELAS_MEMORIA)
 
             for k in klines:
                 velas.append({
@@ -193,9 +201,32 @@ def cargar_velas_iniciales(symbols):
                     "close": float(k[4]),
                     "volume": float(k[5])
                 })
+                
+            valores_atr = calcular_ultimos_atr(
+                list(velas),
+                ATR_PERIODO
+            )
+
+            pendiente = calcular_pendiente_valores(valores_atr)
 
             with symbols_lock:
+
                 velas_memoria[symbol] = velas
+
+                atr_memoria[symbol] = deque(
+                    valores_atr,
+                    maxlen=ATR_VALORES_MEMORIA
+                )
+
+                if pendiente is not None:
+                    pendiente_atr_memoria[symbol] = pendiente
+
+            print(
+                f"✅ {symbol}\n"
+                f"Velas: {len(velas)}\n{list(velas_memoria[symbol])}\n"
+                f"ATR: {list(atr_memoria[symbol])}\n"
+                f"Pendiente ATR: {pendiente_atr_memoria.get(symbol)}"
+            )
 
         except BinanceAPIException as e:
             print("❌ Error de la API de Binance")
@@ -298,7 +329,7 @@ def obtener_top20_monedas():
             # Solo monedas USDC
             if not symbol.endswith("USDC"):
                 continue
-
+            
             # Solo sobreviven las que negociaron más de 1 millón de USDC
             quote_volume = float(t["quoteVolume"])
             if quote_volume < 1_00_000:
@@ -308,7 +339,7 @@ def obtener_top20_monedas():
             price_change = float(t["priceChangePercent"])
             if price_change < 3:
                 continue
-
+            
             monedas.append({
                 "symbol": symbol,
                 "change": price_change,
@@ -393,6 +424,185 @@ def actualizar_top20():
         enviar_mensaje_telegram(f"Error inesperado en actualizar_top20(): {e}")
 
 #Paso 1. Crear una función que analice un símbolo
+def calcular_atr(velas, periodo=14):
+
+    if len(velas) < periodo + 1:
+        return None
+
+    true_ranges = []
+
+    for i in range(1, len(velas)):
+
+        vela_actual = velas[i]
+        vela_anterior = velas[i - 1]
+
+        tr = max(
+            vela_actual["high"] - vela_actual["low"],
+            abs(
+                vela_actual["high"]
+                - vela_anterior["close"]
+            ),
+            abs(
+                vela_actual["low"]
+                - vela_anterior["close"]
+            )
+        )
+
+        true_ranges.append(tr)
+        """
+        print(
+            f"TR {i}: "
+            f"{tr:.10f}"
+        )
+        """
+
+    if len(true_ranges) < periodo:
+        return None
+
+    """
+    print("Últimos 14 TR:")
+    print(true_ranges[-14:])
+
+    print(
+        "ATR:",
+        sum(true_ranges[-periodo:]) / periodo
+    )
+    """
+    return sum(true_ranges[-periodo:]) / periodo
+
+def calcular_ultimos_atr(velas, periodo=ATR_PERIODO):
+
+    if len(velas) < periodo + 4:
+        return []
+
+    valores = []
+
+    for i in range(4):
+
+        final = len(velas) - 4 + i + 1
+
+        segmento = velas[:final]
+
+        atr = calcular_atr(
+            segmento,
+            periodo
+        )
+
+        if atr is None:
+            continue
+
+        # La última vela del segmento
+        # corresponde al ATR que acabamos de calcular
+        precio_cierre = segmento[-1]["close"]
+
+        if precio_cierre <= 0:
+            continue
+
+        # ATR normalizado respecto al precio
+        atr_normalizado = (
+            atr / precio_cierre
+        ) * 100
+
+        valores.append(atr_normalizado)
+
+    return valores
+
+def actualizar_atr(symbol):
+
+    try:
+
+        with symbols_lock:
+            velas = list(
+                velas_memoria.get(symbol, [])
+            )
+
+        if len(velas) < VELAS_MEMORIA:
+            return
+
+        valores_atr = calcular_ultimos_atr(
+            velas,
+            ATR_PERIODO
+        )
+
+        if len(valores_atr) != ATR_VALORES_MEMORIA:
+            return
+
+        # Calculamos la pendiente usando los ATR recién obtenidos
+        pendiente = calcular_pendiente_valores(valores_atr)
+
+        if pendiente is None:
+            return
+
+        with symbols_lock:
+
+            # Guardamos solamente la pendiente ACTUAL
+            atr_memoria[symbol] = deque(
+                valores_atr,
+                maxlen=ATR_VALORES_MEMORIA
+            )
+
+            pendiente_atr_memoria[symbol] = pendiente
+
+        print(
+            f"📊 {symbol} ATR normalizado: {valores_atr}"
+        )
+
+        print(
+            f"📈 {symbol} Pendiente ATR actual: {pendiente}"
+        )
+
+    except Exception as e:
+
+        print(
+            f"❌ Error actualizando ATR "
+            f"{symbol}: {e}"
+        )
+
+def calcular_pendiente_valores(valores):
+
+    try:
+
+        if len(valores) != ATR_VALORES_MEMORIA:
+            return None
+
+        x = [1, 2, 3, 4]
+        y = valores
+
+        n = len(x)
+
+        promedio_x = sum(x) / n
+        promedio_y = sum(y) / n
+
+        numerador = sum(
+            (x[i] - promedio_x)
+            * (y[i] - promedio_y)
+            for i in range(n)
+        )
+
+        denominador = sum(
+            (x[i] - promedio_x) ** 2
+            for i in range(n)
+        )
+
+        if denominador == 0:
+            return None
+
+        pendiente = numerador / denominador
+
+        return pendiente
+
+    except Exception as e:
+
+        print(
+            f"❌ Error calculando pendiente ATR: {e}"
+        )
+
+        return None
+
+def obtener_pendiente_atr(symbol):
+
+    with symbols_lock:
+        return pendiente_atr_memoria.get(symbol)
 
 def analizar_moneda(symbol,close,open_time,open_price, volume):
 
@@ -405,13 +615,26 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
             velas = velas_memoria.get(symbol)
             if velas is None:
                 return False
-            ultimas_3 = list(velas)
+            ultimas_3 = list(velas)[-3:]
 
 
         # Necesitamos 3 velas cerradas
         if len(ultimas_3) < 3:
             return False
         
+        # -----------------------------
+        # ATR
+        # -----------------------------
+
+        pendiente_atr = obtener_pendiente_atr(symbol)
+
+        """
+        if pendiente_atr is None:
+            return False
+
+        if pendiente_atr <= 0:
+            return False
+        """
         # 1. Tres velas verdes
         tres_verdes = all(
             vela["close"] > vela["open"]
@@ -465,9 +688,10 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
                 print(f"Moneda {symbol}")
                 print(f"Cambios % {cambios}")
                 print(f"Máximo {close > maximo} Close {close} Máximo {maximo}")
+                print(f"Pendiente {pendiente_atr}")
                 imprimir(ultimas_3)
                 print("=================")
-            return tres_verdes and velas_fuertes and close > maximo
+            return tres_verdes and velas_fuertes and close > maximo and volume > vol_promedio
 
     except Exception as e:
         print("Error:", e.with_traceback())
@@ -957,6 +1181,10 @@ def recibir_mensaje(msg):
 def procesar(msg):
     
     try:
+        
+        # -----------------------------
+        # DATOS DE LA VELA ACTUAL
+        # -----------------------------
         data = msg["data"]
         kline = data["k"]
         symbol = data["s"]
@@ -979,25 +1207,43 @@ def procesar(msg):
             )
             print(posiciones[symbol])
         
+        # -----------------------------
+        # EVALUAR ENTRADA
+        # -----------------------------
+        
         if len(posiciones) < MAX_POSICIONES:
             if analizar_moneda(symbol,close, open_time, open_price, volume):
                 actualizar_simbolos(symbol)   
                 comprar(symbol)
+        
+        # -----------------------------
+        # GESTIONAR POSICIÓN
+        # -----------------------------        
+        
         if symbol in posiciones:
             vender(symbol,close,False)
             bloquear_simbolo_hasta_cierre(symbol,open_time)
-         
+        
+        # Si todavía está abierta,
+        # no se actualiza la vela, y tampoco,
+        # no recalculamos ATR de vela cerrada
+        
         if not kline["x"]:
             return
         
+        # -----------------------------
+        # ACTUALIZAR MEMORIA
+        # -----------------------------
+        
         liberar_simbolo_si_cerro(symbol,open_time)
         actualizar_vela(symbol,kline)
+        actualizar_atr(symbol)
         
                 
         
     except Exception as e:
         
-        print(f"❌ Error inesperado en procesar la vela")
+        print(f"❌ Error inesperado en procesar la vela {symbol}")
         print(f"Tipo: {type(e).__name__}")
         print(f"Mensaje: {e}")
         
