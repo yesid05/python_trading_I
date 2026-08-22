@@ -604,6 +604,25 @@ def obtener_pendiente_atr(symbol):
     with symbols_lock:
         return pendiente_atr_memoria.get(symbol)
 
+def estructura_alcista(velas):
+    if len(velas) < 9:
+        return False
+    anteriores = velas[-9:-3]
+    mitad = len(anteriores) // 2
+    grupo_1 = anteriores[:mitad]
+    grupo_2 = anteriores[mitad:]
+    max_1 = max(v["high"] for v in grupo_1)
+    max_2 = max(v["high"] for v in grupo_2)
+    min_1 = min(v["low"] for v in grupo_1)
+    min_2 = min(v["low"] for v in grupo_2)
+
+    return (
+        max_2 > max_1
+        and
+        min_2 > min_1
+    )
+    
+    
 def analizar_moneda(symbol,close,open_time,open_price, volume):
 
     try:
@@ -616,25 +635,19 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
             if velas is None:
                 return False
             ultimas_3 = list(velas)[-3:]
+            ultimas_9 = list(velas)[-9:]
 
 
         # Necesitamos 3 velas cerradas
         if len(ultimas_3) < 3:
             return False
         
+        
         # -----------------------------
-        # ATR
+        # Estructura alcista 
         # -----------------------------
-
-        pendiente_atr = obtener_pendiente_atr(symbol)
-
-        """
-        if pendiente_atr is None:
-            return False
-
-        if pendiente_atr <= 0:
-            return False
-        """
+        alcista = estructura_alcista(ultimas_9)
+        
         # 1. Tres velas verdes
         tres_verdes = all(
             vela["close"] > vela["open"]
@@ -682,16 +695,17 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
                 print(f"Volumen {volume > vol_promedio} Volumen {volume} Volumen promedio {vol_promedio}")
                 imprimir(ultimas_3)
                 print("=================")
-            return tres_verdes and velas_fuertes and close > maximo * 1.0015 and cambio_actual < 0.5 and volume > vol_promedio
+            return tres_verdes and velas_fuertes and close > maximo * 1.0015 and cambio_actual < 0.5 and volume > vol_promedio and alcista
         else:
             if tres_verdes and velas_fuertes:
                 print(f"Moneda {symbol}")
                 print(f"Cambios % {cambios}")
                 print(f"Máximo {close > maximo} Close {close} Máximo {maximo}")
                 print(f"Pendiente {pendiente_atr}")
+                print(f"Estructura alcista {alcista}")
                 imprimir(ultimas_3)
                 print("=================")
-            return tres_verdes and velas_fuertes and close > maximo and volume > vol_promedio
+            return tres_verdes and velas_fuertes and close > maximo and volume > vol_promedio and alcista
 
     except Exception as e:
         print("Error:", e.with_traceback())
