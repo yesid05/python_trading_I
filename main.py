@@ -1163,10 +1163,12 @@ def restart_socket():
                 for symbol in symbols
             ]
 
+        old_conn = conn_key
+
         # Detener el socket anterior
-        if conn_key:
+        if old_conn:
             try:
-                twm.stop_socket(conn_key)
+                twm.stop_socket(old_conn)
             except Exception as e:
                 print(f"❌ Error al detener el socket anterior:")
                 print(f"Tipo: {type(e).__name__}")
