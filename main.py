@@ -660,7 +660,18 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
             for v in ultimas_3
         ]
         
-        velas_fuertes = all(c > 0.1 for c in cambios)
+        # Todas las velas deben tener un cambio > 0.1% y < 1%
+        velas_fuertes = all(0.1 < c < 1 for c in cambios)
+        
+        # Rango porcentual de cada una de las últimas 3 velas
+        rangos = [
+            ((v["high"] - v["low"]) / v["low"]) * 100
+            for v in ultimas_3
+        ]
+        
+        # Ninguna vela puede tener un rango mayor a 1.5%
+        rango_valido = all(r <= 2 for r in rangos)
+
 
         #El máximo de las tres velas
         maximo = max(v["high"] for v in ultimas_3)
@@ -701,7 +712,7 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
                 print(f"Moneda {symbol}")
                 print(f"Cambios % {cambios}")
                 print(f"Máximo {close > maximo} Close {close} Máximo {maximo}")
-                print(f"Pendiente {pendiente_atr}")
+                print(f"Rango {rangos}")
                 print(f"Estructura alcista {alcista}")
                 imprimir(ultimas_3)
                 print("=================")
