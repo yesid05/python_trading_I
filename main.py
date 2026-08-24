@@ -46,6 +46,7 @@ atr_memoria = {}
 pendiente_atr_memoria = {}
 
 symbols_lock = Lock()
+socket_lock = Lock()
 
 conn_key = None
 
@@ -58,6 +59,8 @@ ultima_vela_operada = {}
 ultimo_refresh = 0
 SIMBOLOS_HABILITADOS = set()
 INFO_SIMBOLOS = {}
+
+ultimo_mensaje_ws = time.time()
 
 colaMsg = Queue()
 
@@ -1155,54 +1158,60 @@ def estimar_precio_promedio_venta(symbol, cantidad):
 def restart_socket():
     global conn_key
 
-    try:
-        with symbols_lock:
-            symbols = symbols_socket.copy()
-            streams = [
-                f"{symbol.lower()}@kline_{INTERVAL}"
-                for symbol in symbols
-            ]
+    with socket_lock:
+        try:
+            with symbols_lock:
+                symbols = symbols_socket.copy()
+                streams = [
+                    f"{symbol.lower()}@kline_{INTERVAL}"
+                    for symbol in symbols
+                ]
 
-        old_conn = conn_key
+            old_conn = conn_key
 
-        # Detener el socket anterior
-        if old_conn:
+            # Detener el socket anterior
+            if old_conn:
+                try:
+                    twm.stop_socket(old_conn)
+                except Exception as e:
+                    print(f"❌ Error al detener el socket anterior:")
+                    print(f"Tipo: {type(e).__name__}")
+                    print(f"Mensaje: {e}")
+                    
+                    enviar_mensaje_telegram(f"Error al detener el socket anterior\nTipo {type(e).__name__}\nMensaje {e}")
+
+            # Si no hay streams, no iniciar uno nuevo
+            if not streams:
+                conn_key = None
+                return
+
+            # Crear el nuevo socket
             try:
-                twm.stop_socket(old_conn)
+                conn_key = twm.start_multiplex_socket(
+                    callback=recibir_mensaje,
+                    streams=streams
+                )
             except Exception as e:
-                print(f"❌ Error al detener el socket anterior:")
+                conn_key = None
+                print(f"❌ Error al iniciar el socket:")
                 print(f"Tipo: {type(e).__name__}")
                 print(f"Mensaje: {e}")
                 
-                enviar_mensaje_telegram(f"Error al detener el socket anterior\nTipo {type(e).__name__}\nMensaje {e}")
+                enviar_mensaje_telegram(f"Error al iniciar el socket:\nTipo {type(e).__name__}\nMensaje {e}")
 
-        # Si no hay streams, no iniciar uno nuevo
-        if not streams:
-            conn_key = None
-            return
-
-        # Crear el nuevo socket
-        try:
-            conn_key = twm.start_multiplex_socket(
-                callback=recibir_mensaje,
-                streams=streams
-            )
         except Exception as e:
-            conn_key = None
-            print(f"❌ Error al iniciar el socket:")
+            print(f"❌ Error inesperado en restart_socket():")
             print(f"Tipo: {type(e).__name__}")
             print(f"Mensaje: {e}")
             
-            enviar_mensaje_telegram(f"Error al iniciar el socket:\nTipo {type(e).__name__}\nMensaje {e}")
-
-    except Exception as e:
-        print(f"❌ Error inesperado en restart_socket():")
-        print(f"Tipo: {type(e).__name__}")
-        print(f"Mensaje: {e}")
-        
-        enviar_mensaje_telegram(f"Error inesperado en restart_socket():\nTipo {type(e).__name__}\nMensaje {e}")
+            enviar_mensaje_telegram(f"Error inesperado en restart_socket():\nTipo {type(e).__name__}\nMensaje {e}")
 
 def recibir_mensaje(msg):
+    
+    global ultimo_mensaje_ws
+
+    ultimo_mensaje_ws = time.time()
+    
     colaMsg.put(msg)
 
 def procesar(msg):
@@ -1328,8 +1337,50 @@ def procesar_cola():
         finally:
             colaMsg.task_done()
 
+def watchdog_websocket():
+
+    global ultimo_mensaje_ws
+
+    while True:
+
+        try:
+
+            tiempo_sin_mensaje = (
+                time.time() - ultimo_mensaje_ws
+            )
+
+            if tiempo_sin_mensaje > 60 * 2:
+
+                print(
+                    f"⚠️ WebSocket congelado. "
+                    f"Sin mensajes durante "
+                    f"{tiempo_sin_mensaje:.0f} segundos."
+                )
+
+                enviar_mensaje_telegram(
+                    "⚠️ WebSocket congelado. Reiniciando socket."
+                )
+
+                restart_socket()
+
+                ultimo_mensaje_ws = time.time()
+
+        except Exception as e:
+
+            print(
+                f"❌ Error en watchdog WebSocket: "
+                f"{type(e).__name__}: {e}"
+            )
+
+        time.sleep(10)
+
 Thread(
     target=procesar_cola,
+    daemon=True
+).start()
+
+Thread(
+    target=watchdog_websocket,
     daemon=True
 ).start()
 
