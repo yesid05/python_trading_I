@@ -1212,6 +1212,16 @@ def recibir_mensaje(msg):
 
     ultimo_mensaje_ws = time.time()
     
+    if "data" not in msg:
+        print(
+            "Mensaje websocket no válido:",
+            msg
+        )
+        
+        enviar_mensaje_telegram(f"Mensaje websocket no válido: {msg}")
+        
+        return
+    
     colaMsg.put(msg)
 
 def procesar(msg):
