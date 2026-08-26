@@ -20,6 +20,9 @@ import time
 import math
 from decimal import Decimal,InvalidOperation, ROUND_DOWN
 
+import json
+import os
+
 API_KEY = config("API_KEY")
 API_SECRET = config("API_SECRET")
 
@@ -38,6 +41,8 @@ ATR_VALORES_MEMORIA = 4
 ATR_PENDIENTE_MINIMA = 0.01
 
 VELAS_MEMORIA = ATR_PERIODO + ATR_VALORES_MEMORIA
+
+ARCHIVO_POSICION = "posicion_actual.json"
 
 usdc = 20
 
@@ -105,7 +110,158 @@ def esperar_hasta_siguiente_intervalo(intervalo_minutos):
     except Exception as e:
         print(f"❌ Error inesperado en esperar_hasta_siguiente_intervalo({intervalo_minutos}): {e}")
         enviar_mensaje_telegram(f"Error inesperado en esperar_hasta_siguiente_intervalo({intervalo_minutos}): {e}")
+
+def guardar_posicion():
+    """
+    Guarda únicamente la posición actualmente abierta.
+    Si no hay posiciones, elimina el archivo.
+    """
+
+    try:
+
+        if not posiciones:
+            if os.path.exists(ARCHIVO_POSICION):
+                os.remove(ARCHIVO_POSICION)
+
+            return
+
+        # Como MAX_POSICIONES = 1,
+        # solamente esperamos una posición.
+        symbol, posicion = next(iter(posiciones.items()))
+
+        datos = {
+            "symbol": symbol,
+            "posicion": posicion.copy()
+        }
+
+        archivo_temporal = ARCHIVO_POSICION + ".tmp"
+
+        with open(
+            archivo_temporal,
+            "w",
+            encoding="utf-8"
+        ) as f:
+
+            json.dump(
+                datos,
+                f,
+                indent=4,
+                ensure_ascii=False
+            )
+
+        # Reemplazo atómico del archivo
+        os.replace(
+            archivo_temporal,
+            ARCHIVO_POSICION
+        )
+
+        print(
+            f"💾 Posición guardada en {ARCHIVO_POSICION}"
+        )
+
+    except Exception as e:
+
+        print(
+            f"❌ Error guardando posición: {e}"
+        )
+
+        enviar_mensaje_telegram(
+            f"Error guardando posición:\n{e}"
+        )
+
+
+def cargar_posicion():
+
+    try:
+
+        if not os.path.exists(ARCHIVO_POSICION):
+
+            print(
+                "ℹ️ No existe posición persistida."
+            )
+
+            return False
+
+        with open(
+            ARCHIVO_POSICION,
+            "r",
+            encoding="utf-8"
+        ) as f:
+
+            datos = json.load(f)
+
+        symbol = datos.get("symbol")
+        posicion = datos.get("posicion")
+
+        """
+        Si posteriormente quieres obtener la fecha legible:
+        fecha = datetime.fromtimestamp(
+            posicion["fecha_compra"] / 1000
+        )
+
+        print(fecha)
+        Y si quieres saber cuánto tiempo lleva abierta:
+        tiempo_abierta = (
+            int(time.time() * 1000)
+            - posicion["fecha_compra"]
+        ) / 1000
+        """
+
+        if not symbol or not posicion:
+
+            print(
+                "⚠️ Archivo de posición vacío o inválido."
+            )
+
+            return False
+
+        posiciones[symbol] = posicion
+
+        # Importante:
+        # restauramos también el símbolo como posición abierta.
+        with symbols_lock:
+            posiciones_abiertas.add(symbol)
+
+        print(
+            f"♻️ Posición restaurada: {symbol}"
+        )
+
+        print(
+            posiciones[symbol]
+        )
+
+        enviar_mensaje_telegram(
+            f"♻️ Posición restaurada al iniciar el programa:\n"
+            f"{symbol}\n"
+            f"Precio compra: {posicion['precio_compra']}"
+        )
         
+        return True
+
+    except json.JSONDecodeError as e:
+
+        print(
+            f"❌ Archivo de posición corrupto: {e}"
+        )
+
+        enviar_mensaje_telegram(
+            f"Archivo de posición corrupto:\n{e}"
+        )
+
+        return False
+
+    except Exception as e:
+
+        print(
+            f"❌ Error cargando posición: {e}"
+        )
+
+        enviar_mensaje_telegram(
+            f"Error cargando posición:\n{e}"
+        )
+
+        return False
+ 
 def actualizar_exchange_info():
     global ultimo_refresh
     global SIMBOLOS_HABILITADOS
@@ -930,7 +1086,7 @@ def comprar(symbol):
             "capital_disponible": usdc,
             "take_profit": take_profit(capital_gastado=capital_invertido,cantidad_vendible=float(cantidad_vendible)),
             "stop_loss": stop_loss(precio_actual=precio),
-            "fecha_compra": datetime.now(),
+            "fecha_compra": int(time.time() * 1000),
             #"estado": "ABIERTA"
         }
         
@@ -941,6 +1097,8 @@ def comprar(symbol):
         
         print(order)
         print(posiciones)
+        
+        guardar_posicion()
         
         return True
     
@@ -1017,6 +1175,8 @@ def vender(symbol, precio,perdida):
                 f"===VENTA REALIZADA=== \n "
                 f"Balance: {usdc} \n "
             )
+            
+            guardar_posicion()
             
             return venta_realizada
             
@@ -1393,6 +1553,10 @@ Thread(
     target=watchdog_websocket,
     daemon=True
 ).start()
+
+cargar_posicion()
+actualizar_exchange_info()
+actualizar_top20()
 
 while True:
     
