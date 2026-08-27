@@ -31,6 +31,7 @@ CHAT_ID_TELEGRAM = config("CHAT_ID_TELEGRAM")
 
 INTERVAL = Client.KLINE_INTERVAL_5MINUTE
 TIEMPO_MAXIMO_ENTRADA = 4*60   # 10minutos
+TIEMPO_MAXIMO_POSICION = 24 * 60 * 60
 
 USD = "USDC"
 TAKE_PROFIT_PCT = 0.001
@@ -1052,6 +1053,59 @@ def ajustar_cantidad_stepSize(symbol, cantidad):
         print(f"❌ Error inesperado ajustando cantidad ajustar_cantidad_stepSize({symbol}): {e}")        
         enviar_mensaje_telegram(f"Error inesperado ajustando cantidad ajustar_cantidad_stepSize({symbol}): {e}")
 
+def tiempo_maximo_posicion_alcanzado(symbol):
+
+    try:
+
+        if symbol not in posiciones:
+            return False
+
+        posicion = posiciones[symbol]
+
+        fecha_compra = posicion.get("fecha_compra")
+
+        if fecha_compra is None:
+            print(
+                f"⚠️ {symbol} no tiene fecha_compra"
+            )
+            return False
+
+        tiempo_abierta = (
+            time.time() * 1000 - fecha_compra
+        ) / 1000
+
+        if tiempo_abierta >= TIEMPO_MAXIMO_POSICION:
+
+            print(
+                f"⏰ TIME STOP 24 HORAS: {symbol}\n"
+                f"Tiempo abierta: "
+                f"{tiempo_abierta / 3600:.2f} horas"
+            )
+
+            enviar_mensaje_telegram(
+                f"⏰ TIME STOP 24 HORAS\n"
+                f"Símbolo: {symbol}\n"
+                f"Tiempo abierta: "
+                f"{tiempo_abierta / 3600:.2f} horas"
+            )
+
+            return True
+
+        return False
+
+    except Exception as e:
+
+        print(
+            f"❌ Error comprobando tiempo máximo "
+            f"de {symbol}: {e}"
+        )
+
+        enviar_mensaje_telegram(
+            f"Error comprobando tiempo máximo de {symbol}:\n{e}"
+        )
+
+        return False
+
 def comprar(symbol):
     
     try:
@@ -1137,18 +1191,55 @@ def vender(symbol, precio,perdida):
         if symbol in posiciones:
 
             posicion = posiciones[symbol]
+            
+            
+            # ==========================================
+            # TAKE PROFIT
+            # ==========================================
 
             if precio >= posicion["take_profit"]:
                 
-                precio_promedio = estimar_precio_promedio_venta(symbol, float(posicion['cantidad_vendible']))
+                precio_promedio = estimar_precio_promedio_venta(
+                    symbol,
+                    float(posicion["cantidad_vendible"])
+                )
+
                 print(precio_promedio)
-                
-                if(precio_promedio['precio_promedio'] >= posicion["take_profit"] and precio_promedio['liquidez_completa']):
+
+                if (
+                    precio_promedio
+                    and
+                    precio_promedio["precio_promedio"]
+                    >= posicion["take_profit"]
+                    and
+                    precio_promedio["liquidez_completa"]
+                ):
+
                     print("Vender por Take Profit")
+
                     venta_realizada = True
 
+            # ==========================================
+            # TIME STOP DE 24 HORAS
+            # ==========================================
+
+            elif tiempo_maximo_posicion_alcanzado(symbol):
+
+                print(
+                    f"⏰ Vender {symbol} por superar "
+                    f"las 24 horas"
+                )
+
+                venta_realizada = True
+                
+            # ==========================================
+            # STOP LOSS POR PRECIO
+            # ==========================================
+
             elif precio <= posicion["stop_loss"] and perdida:
+
                 print("Vender por Stop Loss")
+
                 venta_realizada = True
                 
         if venta_realizada:
