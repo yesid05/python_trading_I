@@ -14,7 +14,7 @@ import requests
 
 import traceback
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import time
 
 import math
@@ -45,6 +45,21 @@ VELAS_MEMORIA = ATR_PERIODO + ATR_VALORES_MEMORIA
 
 ARCHIVO_POSICION = "posicion_actual.json"
 
+# ==========================================================
+# CONTROL DE GANANCIA DIARIA
+# ==========================================================
+
+GANANCIA_DIARIA_OBJETIVO = 0.01       # 1%
+HORA_INICIO_DIA = 19                  # 19:00 Colombia
+ARCHIVO_RESULTADO_DIARIO = "resultado_diario.json"
+
+from zoneinfo import ZoneInfo
+
+ZONA_COLOMBIA = ZoneInfo("America/Bogota")
+
+resultado_diario = {}
+
+
 usdc = 20
 
 velas_memoria = {}
@@ -72,6 +87,417 @@ colaMsg = Queue()
 
 client = Client(API_KEY, API_SECRET)
 client.API_URL = "https://demo-api.binance.com/api"
+
+def obtener_dia_trading():
+    """
+    Devuelve el día de trading actual.
+
+    El día comienza a las 19:00 hora de Colombia.
+
+    Ejemplo:
+
+    26/08 18:59 -> día de trading 25/08
+    26/08 19:00 -> día de trading 26/08
+    """
+
+    ahora = datetime.now(ZONA_COLOMBIA)
+
+    if ahora.hour < HORA_INICIO_DIA:
+        ahora = ahora - timedelta(days=1)
+
+    return ahora.strftime("%Y-%m-%d")
+
+def actualizar_dia_trading():
+
+    global resultado_diario
+
+    dia_actual = obtener_dia_trading()
+
+    dia_guardado = resultado_diario.get("dia")
+
+    if dia_guardado is None:
+
+        crear_nuevo_dia(dia_actual)
+
+        return
+
+    if dia_guardado == dia_actual:
+
+        return
+
+    # El día cambió.
+    # Si hay posición abierta, NO cambiamos todavía.
+    if posiciones:
+
+        print(
+            f"⏳ Nuevo día detectado, pero existe "
+            f"una posición abierta."
+        )
+
+        print(
+            f"Día anterior: {dia_guardado}"
+        )
+
+        print(
+            f"Nuevo día: {dia_actual}"
+        )
+
+        return
+
+    # No hay posición abierta.
+    # Podemos comenzar el nuevo día.
+
+    print(
+        f"🌅 Comenzando nuevo día de trading: "
+        f"{dia_actual}"
+    )
+
+    crear_nuevo_dia(dia_actual)
+
+
+def crear_nuevo_dia(dia):
+
+    global resultado_diario
+
+    balance_actual = obtener_balance()
+
+    resultado_diario = {
+        "dia": dia,
+        "balance_inicial": balance_actual,
+        "ganancia_realizada": 0.0,
+        "ganancia_porcentaje": 0.0,
+        "objetivo_porcentaje": GANANCIA_DIARIA_OBJETIVO * 100,
+        "objetivo_alcanzado": False,
+        "operaciones_cerradas": 0
+    }
+
+    guardar_resultado_diario()
+
+    print(
+        f"🆕 Nuevo día de trading: {dia}"
+    )
+
+    print(
+        f"💰 Balance inicial: "
+        f"{balance_actual:.8f} USDC"
+    )
+
+    print(
+        f"🎯 Objetivo: "
+        f"{balance_actual * GANANCIA_DIARIA_OBJETIVO:.8f} USDC"
+    )
+
+    enviar_mensaje_telegram(
+                f"🆕 Nuevo día de trading: {dia}\n\n"
+                f"💰 Balance inicial: {balance_actual:.8f} {USD}\n"
+                f"🎯 Objetivo: {balance_actual * GANANCIA_DIARIA_OBJETIVO:.8f} USDC"
+            )
+
+def guardar_resultado_diario():
+
+    global resultado_diario
+
+    try:
+
+        archivo_temporal = (
+            ARCHIVO_RESULTADO_DIARIO + ".tmp"
+        )
+
+        with open(
+            archivo_temporal,
+            "w",
+            encoding="utf-8"
+        ) as f:
+
+            json.dump(
+                resultado_diario,
+                f,
+                indent=4,
+                ensure_ascii=False
+            )
+
+        os.replace(
+            archivo_temporal,
+            ARCHIVO_RESULTADO_DIARIO
+        )
+
+        print(
+            f"💾 Resultado diario guardado en "
+            f"{ARCHIVO_RESULTADO_DIARIO}"
+        )
+
+    except Exception as e:
+
+        print(
+            f"❌ Error guardando resultado diario: {e}"
+        )
+
+        enviar_mensaje_telegram(
+            f"Error guardando resultado diario:\n{e}"
+        )
+
+def cargar_resultado_diario():
+
+    global resultado_diario
+
+    dia_actual = obtener_dia_trading()
+
+    try:
+
+        if not os.path.exists(
+            ARCHIVO_RESULTADO_DIARIO
+        ):
+
+            print(
+                "ℹ️ No existe resultado diario."
+            )
+
+            crear_nuevo_dia(dia_actual)
+
+            return
+
+        with open(
+            ARCHIVO_RESULTADO_DIARIO,
+            "r",
+            encoding="utf-8"
+        ) as f:
+
+            datos = json.load(f)
+
+        dia_guardado = datos.get("dia")
+
+        if dia_guardado != dia_actual:
+
+            print(
+                f"🔄 Nuevo día de trading.\n"
+                f"Anterior: {dia_guardado}\n"
+                f"Actual: {dia_actual}"
+            )
+
+            #crear_nuevo_dia(dia_actual)
+
+            return
+
+        resultado_diario = datos
+
+        print(
+            "♻️ Resultado diario restaurado:"
+        )
+
+        print(
+            resultado_diario
+        )
+        
+        if resultado_diario.get(
+            "objetivo_alcanzado",
+            False
+        ):
+
+            enviar_mensaje_telegram(
+                "♻️ BOT REINICIADO\n\n"
+                f"📅 Día de trading: "
+                f"{resultado_diario.get('dia')}\n"
+                f"💰 Ganancia acumulada: "
+                f"{resultado_diario.get('ganancia_realizada', 0):.8f} USDC\n"
+                f"📈 Rendimiento: "
+                f"{resultado_diario.get('ganancia_porcentaje', 0):.4f}%\n\n"
+                "🎯 El objetivo diario YA FUE ALCANZADO.\n"
+                "🛑 No se realizarán nuevas compras.\n"
+                "⏳ El bot esperará hasta el siguiente día de trading."
+            )
+
+        else:
+            enviar_mensaje_telegram(
+                "♻️ BOT REINICIADO\n\n"
+                f"📅 Día de trading: "
+                f"{resultado_diario.get('dia')}\n"
+                f"💰 Ganancia acumulada: "
+                f"{resultado_diario.get('ganancia_realizada', 0):.8f} USDC\n"
+                f"📈 Rendimiento: "
+                f"{resultado_diario.get('ganancia_porcentaje', 0):.4f}%"
+            )
+
+    except json.JSONDecodeError as e:
+
+        print(
+            f"❌ Archivo resultado diario corrupto: {e}"
+        )
+
+        enviar_mensaje_telegram(
+            f"Archivo resultado diario corrupto:\n{e}"
+        )
+
+        crear_nuevo_dia(dia_actual)
+
+    except Exception as e:
+
+        print(
+            f"❌ Error cargando resultado diario: {e}"
+        )
+
+        enviar_mensaje_telegram(
+            f"Error cargando resultado diario:\n{e}"
+        )
+
+        crear_nuevo_dia(dia_actual)
+
+def objetivo_diario_alcanzado():
+
+    global resultado_diario
+
+    dia_actual = obtener_dia_trading()
+
+    # Seguridad:
+    # si cambió el día, crear nuevo registro.
+    if resultado_diario.get("dia") != dia_actual:
+
+        #crear_nuevo_dia(dia_actual)
+
+        return False
+
+    return resultado_diario.get(
+        "objetivo_alcanzado",
+        False
+    )
+
+def registrar_ganancia_diaria(
+    ganancia,
+    dia_operacion
+):
+
+    global resultado_diario
+
+    try:
+
+        # La ganancia pertenece al día
+        # en que se abrió la operación.
+        if dia_operacion != resultado_diario.get("dia"):
+
+            print(
+                f"ℹ️ Ganancia de operación perteneciente "
+                f"al día {dia_operacion}."
+            )
+
+            print(
+                f"ℹ️ Día actualmente activo: "
+                f"{resultado_diario.get('dia')}"
+            )
+
+        resultado_diario["ganancia_realizada"] += (
+            float(ganancia)
+        )
+
+        balance_inicial = float(
+            resultado_diario["balance_inicial"]
+        )
+
+        if balance_inicial > 0:
+
+            resultado_diario[
+                "ganancia_porcentaje"
+            ] = (
+                resultado_diario[
+                    "ganancia_realizada"
+                ]
+                / balance_inicial
+            ) * 100
+
+        resultado_diario[
+            "operaciones_cerradas"
+        ] += 1
+
+        objetivo = (
+            balance_inicial
+            * GANANCIA_DIARIA_OBJETIVO
+        )
+
+        objetivo_previamente_alcanzado = (
+            resultado_diario.get(
+                "objetivo_alcanzado",
+                False
+            )
+        )
+
+        if (
+            resultado_diario["ganancia_realizada"]
+            >= objetivo
+        ):
+
+            resultado_diario[
+                "objetivo_alcanzado"
+            ] = True
+
+        guardar_resultado_diario()
+
+        print(
+            f"📊 Resultado diario\n"
+            f"Ganancia: "
+            f"{resultado_diario['ganancia_realizada']:.8f} USDC\n"
+            f"Porcentaje: "
+            f"{resultado_diario['ganancia_porcentaje']:.4f}%\n"
+            f"Objetivo alcanzado: "
+            f"{resultado_diario['objetivo_alcanzado']}"
+        )
+
+        # ==========================================
+        # NOTIFICAR SOLO LA PRIMERA VEZ
+        # ==========================================
+
+        if (
+            resultado_diario["objetivo_alcanzado"]
+            and not objetivo_previamente_alcanzado
+        ):
+
+            notificar_objetivo_diario_alcanzado()
+
+    except Exception as e:
+
+        print(
+            f"❌ Error registrando ganancia diaria: {e}"
+        )
+
+        enviar_mensaje_telegram(
+            f"Error registrando ganancia diaria:\n{e}"
+        )
+
+
+def notificar_objetivo_diario_alcanzado():
+    
+    global resultado_diario
+
+    try:
+        dia = resultado_diario.get("dia")
+        ganancia = resultado_diario.get(
+            "ganancia_realizada",
+            0.0
+        )
+        porcentaje = resultado_diario.get(
+            "ganancia_porcentaje",
+            0.0
+        )
+        operaciones = resultado_diario.get(
+            "operaciones_cerradas",
+            0
+        )
+
+        mensaje = (
+            "🎯 OBJETIVO DIARIO ALCANZADO\n\n"
+            f"📅 Día de trading: {dia}\n"
+            f"💰 Ganancia: {ganancia:.8f} USDC\n"
+            f"📈 Rendimiento: {porcentaje:.4f}%\n"
+            f"🔄 Operaciones cerradas: {operaciones}\n\n"
+            "🛑 El bot dejará de realizar nuevas compras.\n"
+            "⏳ Esperará hasta el siguiente día de trading."
+        )
+
+        enviar_mensaje_telegram(mensaje)
+
+    except Exception as e:
+
+        print(
+            f"❌ Error notificando objetivo diario: {e}"
+        )
+
 
 def esperar_hasta_siguiente_intervalo(intervalo_minutos):
     try:
@@ -111,31 +537,67 @@ def esperar_hasta_siguiente_intervalo(intervalo_minutos):
     except Exception as e:
         print(f"❌ Error inesperado en esperar_hasta_siguiente_intervalo({intervalo_minutos}): {e}")
         enviar_mensaje_telegram(f"Error inesperado en esperar_hasta_siguiente_intervalo({intervalo_minutos}): {e}")
-
+        
 def guardar_posicion():
     """
-    Guarda únicamente la posición actualmente abierta.
-    Si no hay posiciones, elimina el archivo.
+    Guarda la posición actualmente abierta.
+
+    Si no hay posiciones, conserva el archivo
+    y lo deja vacío como objeto JSON: {}.
     """
 
     try:
 
+        archivo_temporal = ARCHIVO_POSICION + ".tmp"
+
+        # ==========================================
+        # NO HAY POSICIONES
+        # ==========================================
+
         if not posiciones:
-            if os.path.exists(ARCHIVO_POSICION):
-                os.remove(ARCHIVO_POSICION)
+
+            datos = {}
+
+            with open(
+                archivo_temporal,
+                "w",
+                encoding="utf-8"
+            ) as f:
+
+                json.dump(
+                    datos,
+                    f,
+                    indent=4,
+                    ensure_ascii=False
+                )
+
+            # Reemplazo atómico
+            os.replace(
+                archivo_temporal,
+                ARCHIVO_POSICION
+            )
+
+            print(
+                f"💾 No hay posiciones. "
+                f"Archivo {ARCHIVO_POSICION} vacío."
+            )
 
             return
 
+        # ==========================================
+        # EXISTE UNA POSICIÓN
+        # ==========================================
+
         # Como MAX_POSICIONES = 1,
         # solamente esperamos una posición.
-        symbol, posicion = next(iter(posiciones.items()))
+        symbol, posicion = next(
+            iter(posiciones.items())
+        )
 
         datos = {
             "symbol": symbol,
             "posicion": posicion.copy()
         }
-
-        archivo_temporal = ARCHIVO_POSICION + ".tmp"
 
         with open(
             archivo_temporal,
@@ -157,7 +619,8 @@ def guardar_posicion():
         )
 
         print(
-            f"💾 Posición guardada en {ARCHIVO_POSICION}"
+            f"💾 Posición guardada en "
+            f"{ARCHIVO_POSICION}"
         )
 
     except Exception as e:
@@ -876,7 +1339,7 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
                 print(f"Estructura alcista {alcista}")
                 imprimir(ultimas_3)
                 print("=================")
-            return tres_verdes and velas_fuertes and close > maximo and volume > vol_promedio and alcista
+            return tres_verdes and velas_fuertes and close > maximo and alcista
 
     except Exception as e:
         print("Error:", e.with_traceback())
@@ -910,6 +1373,27 @@ def remove_symbol(symbol):
     with symbols_lock:
         if symbol in  posiciones_abiertas:
             posiciones_abiertas.remove(symbol)
+
+def obtener_balance():
+    """
+    Durante desarrollo utilizamos la variable usdc.
+
+    En producción esta función podrá sustituirse
+    por una consulta real a Binance.
+    """
+
+    """
+    balance = client.get_asset_balance(
+        asset="USDC"
+    )
+
+    return float(balance["free"])
+    """
+    
+    
+    global usdc
+
+    return float(usdc)
 
 
 def capital_por_operacion():
@@ -1141,6 +1625,7 @@ def comprar(symbol):
             "take_profit": take_profit(capital_gastado=capital_invertido,cantidad_vendible=float(cantidad_vendible)),
             "stop_loss": stop_loss(precio_actual=precio),
             "fecha_compra": int(time.time() * 1000),
+            "dia_operacion": obtener_dia_trading()
             #"estado": "ABIERTA"
         }
         
@@ -1243,32 +1728,75 @@ def vender(symbol, precio,perdida):
                 venta_realizada = True
                 
         if venta_realizada:
+
             global usdc
-            
+
             order = client.order_market_sell(
                 symbol=symbol,
                 quantity=posicion["cantidad_vendible"]
             )
-            
+
             usdc_neto = (
                 float(order["cummulativeQuoteQty"])
                 - float(order["fills"][0]["commission"])
             )
-            
-            print(order)
-            
-            usdc = usdc + usdc_neto
-            
-            del posiciones[symbol]
-            remove_symbol(symbol)
-            
-            enviar_mensaje_telegram(
-                f"===VENTA REALIZADA=== \n "
-                f"Balance: {usdc} \n "
+
+            capital_invertido = float(
+                posicion["capital_invertido"]
             )
-            
+
+            ganancia = (
+                usdc_neto
+                - capital_invertido
+            )
+
+            dia_operacion = posicion.get(
+                "dia_operacion"
+            )
+
+            print(order)
+
+            print(
+                f"💰 Capital invertido: "
+                f"{capital_invertido:.8f}"
+            )
+
+            print(
+                f"💰 USDC recibido: "
+                f"{usdc_neto:.8f}"
+            )
+
+            print(
+                f"📈 Ganancia operación: "
+                f"{ganancia:.8f} USDC"
+            )
+
+            usdc = usdc + usdc_neto
+
+            # Registrar la ganancia antes de eliminar
+            # la información de la posición.
+            registrar_ganancia_diaria(
+                ganancia,
+                dia_operacion
+            )
+
+            del posiciones[symbol]
+
+            remove_symbol(symbol)
+
+            enviar_mensaje_telegram(
+                f"===VENTA REALIZADA===\n"
+                f"Símbolo: {symbol}\n"
+                f"Ganancia: {ganancia:.8f} USDC\n"
+                f"Balance: {usdc:.8f} USDC\n"
+            )
+
             guardar_posicion()
-            
+
+            # Ahora que la posición terminó,
+            # podemos comprobar si ya cambió el día.
+            actualizar_dia_trading()
+
             return venta_realizada
             
     except BinanceAPIException as e:
@@ -1509,9 +2037,19 @@ def procesar(msg):
         # -----------------------------
         
         if len(posiciones) < MAX_POSICIONES:
-            if analizar_moneda(symbol,close, open_time, open_price, volume):
-                actualizar_simbolos(symbol)   
-                comprar(symbol)
+            if not objetivo_diario_alcanzado():
+
+                if analizar_moneda(
+                    symbol,
+                    close,
+                    open_time,
+                    open_price,
+                    volume
+                ):
+
+                    actualizar_simbolos(symbol)
+
+                    comprar(symbol)
         
         # -----------------------------
         # GESTIONAR POSICIÓN
@@ -1646,6 +2184,7 @@ Thread(
 ).start()
 
 cargar_posicion()
+cargar_resultado_diario()
 actualizar_exchange_info()
 actualizar_top20()
 
@@ -1654,6 +2193,8 @@ while True:
     try:
 
         esperar_hasta_siguiente_intervalo(5)
+        
+        actualizar_dia_trading()
 
         actualizar_exchange_info()
 
