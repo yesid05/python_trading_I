@@ -60,7 +60,7 @@ ZONA_COLOMBIA = ZoneInfo("America/Bogota")
 resultado_diario = {}
 
 
-usdc = 20
+usdc = 20.59330011
 
 velas_memoria = {}
 atr_memoria = {}
@@ -274,7 +274,7 @@ def cargar_resultado_diario():
                 f"Actual: {dia_actual}"
             )
 
-            #crear_nuevo_dia(dia_actual)
+            crear_nuevo_dia(dia_actual)
 
             return
 
@@ -1245,7 +1245,53 @@ def estructura_alcista(velas):
         min_2 > min_1
     )
     
+
+def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+        if velas is None:
+            return False
+        ultimas_3 = list(velas)[-3:]
+        ultimas_9 = list(velas)[-9:]
+
+    # Necesitamos 3 velas cerradas
+    if len(ultimas_3) < 3:
+        return False
+        
+        
+    # -----------------------------
+    # Estructura alcista 
+    # -----------------------------
+    alcista = estructura_alcista(ultimas_9)
+    
+    # 1. Tres velas verdes
+    tres_verdes = all(
+        vela["close"] > vela["open"]
+        for vela in ultimas_3
+    )
+        
+    # Calcular el cambio de la vela
+    cambios = [
+        ((v["close"] - v["open"]) / v["open"]) * 100
+        for v in ultimas_3
+    ]
+        
+    # Todas las velas deben tener un cambio > 0.1% y < 1%
+    velas_fuertes = all(c > 0.1 for c in cambios)
+
+    #El máximo de las tres velas
+    maximo = max(v["high"] for v in ultimas_3)
+    
+    if tres_verdes and velas_fuertes:
+        print(f"Moneda {symbol}")
+        print(f"Cambios % {cambios}")
+        print(f"Máximo {close > maximo} Close {close} Máximo {maximo}")
+        print(f"Estructura alcista {alcista}")
+        imprimir(ultimas_3)
+        print("=================")
+    return tres_verdes and velas_fuertes and close > maximo and alcista
+
 def analizar_moneda(symbol,close,open_time,open_price, volume):
 
     try:
@@ -1253,93 +1299,7 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         if simbolo_esta_bloqueado(symbol,open_time):
             return False
         
-        with symbols_lock:
-            velas = velas_memoria.get(symbol)
-            if velas is None:
-                return False
-            ultimas_3 = list(velas)[-3:]
-            ultimas_9 = list(velas)[-9:]
-
-
-        # Necesitamos 3 velas cerradas
-        if len(ultimas_3) < 3:
-            return False
-        
-        
-        # -----------------------------
-        # Estructura alcista 
-        # -----------------------------
-        alcista = estructura_alcista(ultimas_9)
-        
-        # 1. Tres velas verdes
-        tres_verdes = all(
-            vela["close"] > vela["open"]
-            for vela in ultimas_3
-        )
-        
-        # Calcular el cambio de la vela
-        cambios = [
-            ((v["close"] - v["open"]) / v["open"]) * 100
-            for v in ultimas_3
-        ]
-        
-        # Todas las velas deben tener un cambio > 0.1% y < 1%
-        velas_fuertes = all(0.1 < c < 1 for c in cambios)
-        
-        # Rango porcentual de cada una de las últimas 3 velas
-        rangos = [
-            ((v["high"] - v["low"]) / v["low"]) * 100
-            for v in ultimas_3
-        ]
-        
-        # Ninguna vela puede tener un rango mayor a 1.5%
-        rango_valido = all(r <= 2 for r in rangos)
-
-
-        #El máximo de las tres velas
-        maximo = max(v["high"] for v in ultimas_3)
-        
-        # Tiempo transcurrido de la vela actual
-        tiempo_transcurrido = (
-            time.time() * 1000 - open_time
-        ) / 1000  
-        
-         # Volumen promedio de las ultimas tres velas cerradas
-        vol_promedio = (
-            sum(v["volume"] for v in ultimas_3)
-            / len(ultimas_3)
-        )
-        
-        if tiempo_transcurrido > TIEMPO_MAXIMO_ENTRADA:
-            
-            # Tamaño de la vela
-            cambio_actual = (
-                (close - open_price)
-                / open_price
-            ) * 100 
-            
-           
-            
-            if tres_verdes and velas_fuertes:
-                print("Tiempo máximo")
-                print(f"Moneda {symbol}")
-                print(f"Cambios % {cambios}")
-                print(f"Máximo {close > maximo * 1.0015} Close {close} Máximo {maximo * 1.0015}")
-                print(f"Cambio {cambio_actual < 0.5} {cambio_actual}")
-                print(f"Volumen {volume > vol_promedio} Volumen {volume} Volumen promedio {vol_promedio}")
-                imprimir(ultimas_3)
-                print("=================")
-            return tres_verdes and velas_fuertes and close > maximo * 1.0015 and cambio_actual < 0.5 and volume > vol_promedio and alcista
-        else:
-            if tres_verdes and velas_fuertes:
-                print(f"Moneda {symbol}")
-                print(f"Cambios % {cambios}")
-                print(f"Máximo {close > maximo} Close {close} Máximo {maximo}")
-                print(f"Rango {rangos}")
-                print(f"Estructura alcista {alcista}")
-                imprimir(ultimas_3)
-                print("=================")
-            return tres_verdes and velas_fuertes and close > maximo and alcista
+        return tres_soldados_blancos(symbol,close,open_time,open_price, volume)
 
     except Exception as e:
         print("Error:", e.with_traceback())
