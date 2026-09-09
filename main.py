@@ -60,7 +60,7 @@ ZONA_COLOMBIA = ZoneInfo("America/Bogota")
 resultado_diario = {}
 
 
-usdc = 20.59330011
+usdc = 20
 
 velas_memoria = {}
 atr_memoria = {}
@@ -1244,7 +1244,137 @@ def estructura_alcista(velas):
         and
         min_2 > min_1
     )
+
+def martillo(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # Necesitamos al menos algunas velas anteriores
+    if len(velas) < 3:
+        return False
+
+    # ==========================================
+    # VELA ANTERIOR AL MARTILLO
+    # ==========================================
+
+    vela_anterior = velas[-2]
+
+    vela_roja = (
+        vela_anterior["close"] < vela_anterior["open"]
+    )
+
+    # ==========================================
+    # ÚLTIMA VELA CERRADA = MARTILLO
+    # ==========================================
+    vela = velas[-1]
+
+    apertura = vela["open"]
+    cierre = vela["close"]
+    maximo = vela["high"]
+    minimo = vela["low"]
+
+    # ==========================================
+    # TAMAÑOS DE LA VELA
+    # ==========================================
+
+    cuerpo = abs(cierre - apertura)
+
+    mecha_superior = (
+        maximo - max(apertura, cierre)
+    )
+
+    mecha_inferior = (
+        min(apertura, cierre) - minimo
+    )
+
+    rango = maximo - minimo
+
+    # Evitar divisiones por cero
+    if rango <= 0 or cuerpo <= 0:
+        return False
+
+    # ==========================================
+    # CONDICIONES DEL MARTILLO
+    # ==========================================
+
+    # La mecha inferior debe ser al menos
+    # 2 veces el tamaño del cuerpo.
+    mecha_inferior_larga = (
+        mecha_inferior >= cuerpo * 2
+    )
+
+    # La mecha superior debe ser pequeña.
+    mecha_superior_pequena = (
+        mecha_superior <= cuerpo * 0.5
+    )
+
+    # El cuerpo debe ser relativamente pequeño
+    # respecto al rango total.
+    cuerpo_pequeno = (
+        cuerpo <= rango * 0.40
+    )
     
+    #La vela debe ser verde
+    vela_verde = (
+        cierre > apertura
+    )
+
+    # ==========================================
+    # MARTILLO ALCISTA
+    # ==========================================
+
+    es_martillo = (
+        vela_verde
+        and
+        mecha_inferior_larga
+        and
+        mecha_superior_pequena
+        and
+        cuerpo_pequeno
+    )
+
+    if es_martillo:
+
+        print(f"🔨 MARTILLO DETECTADO: {symbol}")
+
+        print(
+            f"Open: {apertura}\n"
+            f"Close: {cierre}\n"
+            f"High: {maximo}\n"
+            f"Low: {minimo}"
+        )
+
+        print(
+            f"Cuerpo: {cuerpo}\n"
+            f"Mecha superior: {mecha_superior}\n"
+            f"Mecha inferior: {mecha_inferior}\n"
+            f"Vela anterior roja: {vela_roja}"
+        )
+
+        print(
+            f"Confirmación: {close > maximo}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    # El precio actual debe superar el máximo
+    # de la vela martillo.
+    confirmacion = close > maximo
+
+    return (
+        es_martillo
+        and
+        confirmacion
+    )
+
 
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
@@ -1299,7 +1429,13 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         if simbolo_esta_bloqueado(symbol,open_time):
             return False
         
-        return tres_soldados_blancos(symbol,close,open_time,open_price, volume)
+        if martillo(symbol,close):
+            return True
+        
+        if tres_soldados_blancos(symbol,close,open_time,open_price, volume):
+            return True
+        
+        return False
 
     except Exception as e:
         print("Error:", e.with_traceback())
