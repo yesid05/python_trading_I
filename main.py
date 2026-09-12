@@ -1375,6 +1375,144 @@ def martillo(symbol, close):
         confirmacion
     )
 
+def martillo_invertido(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # Necesitamos suficientes velas
+    if len(velas) < 3:
+        return False
+
+    # ==========================================
+    # VELA ANTERIOR
+    # ==========================================
+
+    vela_anterior = velas[-2]
+
+    vela_roja = (
+        vela_anterior["close"] < vela_anterior["open"]
+    )
+
+    # ==========================================
+    # ÚLTIMA VELA CERRADA
+    # = MARTILLO INVERTIDO
+    # ==========================================
+
+    vela = velas[-1]
+
+    apertura = vela["open"]
+    cierre = vela["close"]
+    maximo = vela["high"]
+    minimo = vela["low"]
+
+    # ==========================================
+    # TAMAÑOS DE LA VELA
+    # ==========================================
+
+    cuerpo = abs(cierre - apertura)
+
+    mecha_superior = (
+        maximo - max(apertura, cierre)
+    )
+
+    mecha_inferior = (
+        min(apertura, cierre) - minimo
+    )
+
+    rango = maximo - minimo
+
+    # Evitar divisiones o cálculos inválidos
+    if rango <= 0 or cuerpo <= 0:
+        return False
+
+    # ==========================================
+    # CONDICIONES DEL MARTILLO INVERTIDO
+    # ==========================================
+
+    # La mecha superior debe ser al menos
+    # 2 veces el tamaño del cuerpo.
+    mecha_superior_larga = (
+        mecha_superior >= cuerpo * 2
+    )
+
+    # La mecha inferior debe ser pequeña.
+    mecha_inferior_pequena = (
+        mecha_inferior <= cuerpo * 0.5
+    )
+
+    # El cuerpo debe ser relativamente pequeño
+    # respecto al rango total.
+    cuerpo_pequeno = (
+        cuerpo <= rango * 0.40
+    )
+
+    # La vela debe ser verde
+    vela_verde = (
+        cierre > apertura
+    )
+
+    # ==========================================
+    # MARTILLO INVERTIDO ALCISTA
+    # ==========================================
+
+    es_martillo_invertido = (
+        vela_verde
+        and
+        mecha_superior_larga
+        and
+        mecha_inferior_pequena
+        and
+        cuerpo_pequeno
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_martillo_invertido:
+
+        print(
+            f"🔨⬆️ MARTILLO INVERTIDO DETECTADO: "
+            f"{symbol}"
+        )
+
+        print(
+            f"Open: {apertura}\n"
+            f"Close: {cierre}\n"
+            f"High: {maximo}\n"
+            f"Low: {minimo}"
+        )
+
+        print(
+            f"Cuerpo: {cuerpo}\n"
+            f"Mecha superior: {mecha_superior}\n"
+            f"Mecha inferior: {mecha_inferior}\n"
+            f"Vela anterior roja: {vela_roja}"
+        )
+
+        print(
+            f"Confirmación: {close > maximo}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = close > maximo
+
+    return (
+        es_martillo_invertido
+        and
+        confirmacion
+    )
+
+
 
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
@@ -1426,14 +1564,32 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
 
     try:
         
-        if simbolo_esta_bloqueado(symbol,open_time):
-            return False
-        
-        if martillo(symbol,close):
+        # ==========================================
+        # MARTILLO
+        # ==========================================
+
+        #if martillo(symbol, close):
+        #    return True
+
+        # ==========================================
+        # MARTILLO INVERTIDO
+        # ==========================================
+
+        if martillo_invertido(symbol, close):
             return True
-        
-        if tres_soldados_blancos(symbol,close,open_time,open_price, volume):
-            return True
+
+        # ==========================================
+        # TRES SOLDADOS BLANCOS
+        # ==========================================
+
+        #if tres_soldados_blancos(
+        #    symbol,
+        #    close,
+        #    open_time,
+        #    open_price,
+        #    volume
+        #):
+        #    return True
         
         return False
 
