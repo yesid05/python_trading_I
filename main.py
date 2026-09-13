@@ -1512,7 +1512,146 @@ def martillo_invertido(symbol, close):
         confirmacion
     )
 
+def doji_libelula(symbol, close):
 
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # Necesitamos suficientes velas
+    if len(velas) < 3:
+        return False
+
+    # ==========================================
+    # VELA ANTERIOR
+    # ==========================================
+
+    vela_anterior = velas[-2]
+
+    vela_roja = (
+        vela_anterior["close"] < vela_anterior["open"]
+    )
+
+    # ==========================================
+    # ÚLTIMA VELA CERRADA
+    # = DOJI LIBÉLULA
+    # ==========================================
+
+    vela = velas[-1]
+
+    apertura = vela["open"]
+    cierre = vela["close"]
+    maximo = vela["high"]
+    minimo = vela["low"]
+
+    # ==========================================
+    # TAMAÑOS DE LA VELA
+    # ==========================================
+
+    cuerpo = abs(cierre - apertura)
+
+    mecha_superior = (
+        maximo - max(apertura, cierre)
+    )
+
+    mecha_inferior = (
+        min(apertura, cierre) - minimo
+    )
+
+    rango = maximo - minimo
+
+    # ==========================================
+    # VALIDACIONES
+    # ==========================================
+
+    if rango <= 0:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 1
+    # CUERPO MUY PEQUEÑO
+    # ==========================================
+
+    cuerpo_pequeno = (
+        cuerpo <= rango * 0.10
+    )
+
+    # ==========================================
+    # CONDICIÓN 2
+    # MECHA INFERIOR LARGA
+    # ==========================================
+
+    mecha_inferior_larga = (
+        mecha_inferior >= rango * 0.60
+    )
+
+    # ==========================================
+    # CONDICIÓN 3
+    # MECHA SUPERIOR MUY PEQUEÑA
+    # ==========================================
+
+    mecha_superior_pequena = (
+        mecha_superior <= rango * 0.10
+    )
+
+    # ==========================================
+    # DOJI LIBÉLULA
+    # ==========================================
+
+    es_doji_libelula = (
+        cuerpo_pequeno
+        and
+        mecha_inferior_larga
+        and
+        mecha_superior_pequena
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_doji_libelula:
+
+        print(
+            f"🪁 DOJI LIBÉLULA DETECTADO: {symbol}"
+        )
+
+        print(
+            f"Open: {apertura}\n"
+            f"Close: {cierre}\n"
+            f"High: {maximo}\n"
+            f"Low: {minimo}"
+        )
+
+        print(
+            f"Cuerpo: {cuerpo}\n"
+            f"Mecha superior: {mecha_superior}\n"
+            f"Mecha inferior: {mecha_inferior}\n"
+            f"Rango: {rango}\n"
+            f"Vela anterior roja: {vela_roja}"
+        )
+
+        print(
+            f"Confirmación: {close > maximo}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = (
+        close > maximo
+    )
+
+    return (
+        es_doji_libelula
+        and
+        confirmacion
+    )
 
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
@@ -1575,7 +1714,14 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # MARTILLO INVERTIDO
         # ==========================================
 
-        if martillo_invertido(symbol, close):
+        #if martillo_invertido(symbol, close):
+        #    return True
+
+        # ==========================================
+        # DOJI LIBÉLULA
+        # ==========================================
+
+        if doji_libelula(symbol, close):
             return True
 
         # ==========================================
