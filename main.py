@@ -1653,6 +1653,149 @@ def doji_libelula(symbol, close):
         confirmacion
     )
 
+def doji_piernas_largas(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # Necesitamos suficientes velas
+    if len(velas) < 3:
+        return False
+
+    # ==========================================
+    # VELA ANTERIOR
+    # ==========================================
+
+    vela_anterior = velas[-2]
+
+    vela_roja = (
+        vela_anterior["close"] < vela_anterior["open"]
+    )
+
+    # ==========================================
+    # ÚLTIMA VELA CERRADA
+    # = DOJI DE PIERNAS LARGAS
+    # ==========================================
+
+    vela = velas[-1]
+
+    apertura = vela["open"]
+    cierre = vela["close"]
+    maximo = vela["high"]
+    minimo = vela["low"]
+
+    # ==========================================
+    # TAMAÑOS DE LA VELA
+    # ==========================================
+
+    cuerpo = abs(cierre - apertura)
+
+    mecha_superior = (
+        maximo - max(apertura, cierre)
+    )
+
+    mecha_inferior = (
+        min(apertura, cierre) - minimo
+    )
+
+    rango = maximo - minimo
+
+    # ==========================================
+    # VALIDACIONES
+    # ==========================================
+
+    if rango <= 0:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 1
+    # CUERPO MUY PEQUEÑO
+    # ==========================================
+
+    cuerpo_pequeno = (
+        cuerpo <= rango * 0.10
+    )
+
+    # ==========================================
+    # CONDICIÓN 2
+    # MECHA SUPERIOR LARGA
+    # ==========================================
+
+    mecha_superior_larga = (
+        mecha_superior >= rango * 0.35
+    )
+
+    # ==========================================
+    # CONDICIÓN 3
+    # MECHA INFERIOR LARGA
+    # ==========================================
+
+    mecha_inferior_larga = (
+        mecha_inferior >= rango * 0.35
+    )
+
+    # ==========================================
+    # DOJI DE PIERNAS LARGAS
+    # ==========================================
+
+    es_doji_piernas_largas = (
+        cuerpo_pequeno
+        and
+        mecha_superior_larga
+        and
+        mecha_inferior_larga
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_doji_piernas_largas:
+
+        print(
+            f"🦵🦵 DOJI DE PIERNAS LARGAS DETECTADO: "
+            f"{symbol}"
+        )
+
+        print(
+            f"Open: {apertura}\n"
+            f"Close: {cierre}\n"
+            f"High: {maximo}\n"
+            f"Low: {minimo}"
+        )
+
+        print(
+            f"Cuerpo: {cuerpo}\n"
+            f"Mecha superior: {mecha_superior}\n"
+            f"Mecha inferior: {mecha_inferior}\n"
+            f"Rango: {rango}\n"
+            f"Vela anterior roja: {vela_roja}"
+        )
+
+        print(
+            f"Confirmación: {close > maximo}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = (
+        close > maximo
+    )
+
+    return (
+        es_doji_piernas_largas
+        and
+        confirmacion
+    )
+
+
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
     with symbols_lock:
@@ -1703,6 +1846,9 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
 
     try:
         
+        if simbolo_esta_bloqueado(symbol,open_time):
+            return False
+        
         # ==========================================
         # MARTILLO
         # ==========================================
@@ -1721,7 +1867,14 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # DOJI LIBÉLULA
         # ==========================================
 
-        if doji_libelula(symbol, close):
+        #if doji_libelula(symbol, close):
+        #    return True
+        
+        # ==========================================
+        # DOJI DE PIERNAS LARGAS
+        # ==========================================
+
+        if doji_piernas_largas(symbol, close):
             return True
 
         # ==========================================
