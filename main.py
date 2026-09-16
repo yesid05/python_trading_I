@@ -1795,6 +1795,183 @@ def doji_piernas_largas(symbol, close):
         confirmacion
     )
 
+def doji_rickshaw(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # Necesitamos suficientes velas
+    if len(velas) < 3:
+        return False
+
+    # ==========================================
+    # VELA ANTERIOR
+    # ==========================================
+
+    vela_anterior = velas[-2]
+
+    vela_roja = (
+        vela_anterior["close"] < vela_anterior["open"]
+    )
+
+    # ==========================================
+    # ÚLTIMA VELA CERRADA
+    # = DOJI RICKSHAW
+    # ==========================================
+
+    vela = velas[-1]
+
+    apertura = vela["open"]
+    cierre = vela["close"]
+    maximo = vela["high"]
+    minimo = vela["low"]
+
+    # ==========================================
+    # TAMAÑOS DE LA VELA
+    # ==========================================
+
+    cuerpo = abs(cierre - apertura)
+
+    mecha_superior = (
+        maximo - max(apertura, cierre)
+    )
+
+    mecha_inferior = (
+        min(apertura, cierre) - minimo
+    )
+
+    rango = maximo - minimo
+
+    # ==========================================
+    # VALIDACIONES
+    # ==========================================
+
+    if rango <= 0:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 1
+    # CUERPO MUY PEQUEÑO
+    # ==========================================
+
+    cuerpo_pequeno = (
+        cuerpo <= rango * 0.10
+    )
+
+    # ==========================================
+    # CONDICIÓN 2
+    # MECHA SUPERIOR LARGA
+    # ==========================================
+
+    mecha_superior_larga = (
+        mecha_superior >= rango * 0.35
+    )
+
+    # ==========================================
+    # CONDICIÓN 3
+    # MECHA INFERIOR LARGA
+    # ==========================================
+
+    mecha_inferior_larga = (
+        mecha_inferior >= rango * 0.35
+    )
+
+    # ==========================================
+    # CONDICIÓN 4
+    # MECHAS RELATIVAMENTE EQUILIBRADAS
+    # ==========================================
+
+    mecha_mayor = max(
+        mecha_superior,
+        mecha_inferior
+    )
+
+    mecha_menor = min(
+        mecha_superior,
+        mecha_inferior
+    )
+
+    if mecha_mayor > 0:
+
+        mechas_equilibradas = (
+            mecha_menor / mecha_mayor >= 0.70
+        )
+
+    else:
+
+        mechas_equilibradas = False
+
+    # ==========================================
+    # DOJI RICKSHAW
+    # ==========================================
+
+    es_doji_rickshaw = (
+        cuerpo_pequeno
+        and
+        mecha_superior_larga
+        and
+        mecha_inferior_larga
+        and
+        mechas_equilibradas
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_doji_rickshaw:
+
+        print(
+            f"🛺 DOJI RICKSHAW DETECTADO: {symbol}"
+        )
+
+        print(
+            f"Open: {apertura}\n"
+            f"Close: {cierre}\n"
+            f"High: {maximo}\n"
+            f"Low: {minimo}"
+        )
+
+        print(
+            f"Cuerpo: {cuerpo}\n"
+            f"Mecha superior: {mecha_superior}\n"
+            f"Mecha inferior: {mecha_inferior}\n"
+            f"Rango: {rango}"
+        )
+
+        print(
+            f"Vela anterior roja: {vela_roja}"
+        )
+
+        print(
+            f"Mechas equilibradas: "
+            f"{mechas_equilibradas}"
+        )
+
+        print(
+            f"Confirmación: "
+            f"{close > maximo}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = (
+        close > maximo
+    )
+
+    return (
+        es_doji_rickshaw
+        and
+        confirmacion
+    )
+
 
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
@@ -1871,11 +2048,18 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         #    return True
         
         # ==========================================
+        # DOJI RICKSHAW
+        # ==========================================
+
+        if doji_rickshaw(symbol, close):
+            return True
+        
+        # ==========================================
         # DOJI DE PIERNAS LARGAS
         # ==========================================
 
-        if doji_piernas_largas(symbol, close):
-            return True
+        #if doji_piernas_largas(symbol, close):
+        #    return True
 
         # ==========================================
         # TRES SOLDADOS BLANCOS
