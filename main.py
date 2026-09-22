@@ -49,7 +49,7 @@ ARCHIVO_POSICION = "posicion_actual.json"
 # CONTROL DE GANANCIA DIARIA
 # ==========================================================
 
-GANANCIA_DIARIA_OBJETIVO = 0.01       # 1%
+GANANCIA_DIARIA_OBJETIVO = 0.05       # 1%
 HORA_INICIO_DIA = 19                  # 19:00 Colombia
 ARCHIVO_RESULTADO_DIARIO = "resultado_diario.json"
 
@@ -1972,6 +1972,164 @@ def doji_rickshaw(symbol, close):
         confirmacion
     )
 
+def marubozu_alcista(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # Necesitamos suficientes velas
+    if len(velas) < 3:
+        return False
+
+    # ==========================================
+    # VELA ANTERIOR
+    # ==========================================
+
+    vela_anterior = velas[-2]
+
+    vela_roja = (
+        vela_anterior["close"] < vela_anterior["open"]
+    )
+
+    # ==========================================
+    # ÚLTIMA VELA CERRADA
+    # = MARUBOZU ALCISTA
+    # ==========================================
+
+    vela = velas[-1]
+
+    apertura = vela["open"]
+    cierre = vela["close"]
+    maximo = vela["high"]
+    minimo = vela["low"]
+
+    # ==========================================
+    # TAMAÑOS DE LA VELA
+    # ==========================================
+
+    cuerpo = abs(cierre - apertura)
+
+    mecha_superior = (
+        maximo - max(apertura, cierre)
+    )
+
+    mecha_inferior = (
+        min(apertura, cierre) - minimo
+    )
+
+    rango = maximo - minimo
+    rango_porcentual = ((maximo - minimo) / minimo) * 100
+
+    # ==========================================
+    # VALIDACIONES
+    # ==========================================
+
+    if rango <= 0 or cuerpo <= 0:
+        return False
+    
+    # Rango porcentual de la vela
+    if rango_porcentual < 0.1:
+        return False
+    
+    # ==========================================
+    # CONDICIÓN 1
+    # VELA VERDE
+    # ==========================================
+
+    vela_verde = (
+        cierre > apertura
+    )
+
+    # ==========================================
+    # CONDICIÓN 2
+    # CUERPO MUY GRANDE
+    # ==========================================
+
+    cuerpo_grande = (
+        cuerpo >= rango * 0.80
+    )
+
+    # ==========================================
+    # CONDICIÓN 3
+    # MECHA SUPERIOR MUY PEQUEÑA
+    # ==========================================
+
+    mecha_superior_pequena = (
+        mecha_superior <= rango * 0.10
+    )
+
+    # ==========================================
+    # CONDICIÓN 4
+    # MECHA INFERIOR MUY PEQUEÑA
+    # ==========================================
+
+    mecha_inferior_pequena = (
+        mecha_inferior <= rango * 0.10
+    )
+
+    # ==========================================
+    # MARUBOZU ALCISTA
+    # ==========================================
+
+    es_marubozu_alcista = (
+        vela_verde
+        and
+        cuerpo_grande
+        and
+        mecha_superior_pequena
+        and
+        mecha_inferior_pequena
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_marubozu_alcista:
+
+        print(
+            f"🟢 MARUBOZU ALCISTA DETECTADO: "
+            f"{symbol}"
+        )
+
+        print(
+            f"Open: {apertura}\n"
+            f"Close: {cierre}\n"
+            f"High: {maximo}\n"
+            f"Low: {minimo}"
+        )
+
+        print(
+            f"Cuerpo: {cuerpo}\n"
+            f"Mecha superior: {mecha_superior}\n"
+            f"Mecha inferior: {mecha_inferior}\n"
+            f"Rango: {rango}\n"
+            f"Rango porcentual: {rango_porcentual}\n"
+            f"Vela anterior roja: {vela_roja}"
+        )
+
+        print(
+            f"Confirmación: {close > maximo}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = (
+        close > maximo
+    )
+
+    return (
+        es_marubozu_alcista
+        and
+        confirmacion
+    )
 
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
@@ -2032,6 +2190,13 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
 
         #if martillo(symbol, close):
         #    return True
+        
+        # ==========================================
+        # MARUBOZU ALCISTA
+        # ==========================================
+
+        if marubozu_alcista(symbol, close):
+            return True
 
         # ==========================================
         # MARTILLO INVERTIDO
@@ -2051,8 +2216,8 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # DOJI RICKSHAW
         # ==========================================
 
-        if doji_rickshaw(symbol, close):
-            return True
+        #if doji_rickshaw(symbol, close):
+        #    return True
         
         # ==========================================
         # DOJI DE PIERNAS LARGAS
