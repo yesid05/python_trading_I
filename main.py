@@ -2130,6 +2130,140 @@ def marubozu_alcista(symbol, close):
         and
         confirmacion
     )
+    
+def envolvente_alcista(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # Necesitamos suficientes velas
+    if len(velas) < 3:
+        return False
+
+    # ==========================================
+    # VELA ANTERIOR
+    # = VELA ROJA
+    # ==========================================
+
+    vela_anterior = velas[-2]
+
+    apertura_anterior = vela_anterior["open"]
+    cierre_anterior = vela_anterior["close"]
+    maximo_anterior = vela_anterior["high"]
+    minimo_anterior = vela_anterior["low"]
+
+    vela_roja = (
+        cierre_anterior < apertura_anterior
+    )
+
+    # ==========================================
+    # ÚLTIMA VELA CERRADA
+    # = ENVOLVENTE ALCISTA
+    # ==========================================
+
+    vela = velas[-1]
+
+    apertura = vela["open"]
+    cierre = vela["close"]
+    maximo = vela["high"]
+    minimo = vela["low"]
+
+    # ==========================================
+    # VELA ACTUAL VERDE
+    # ==========================================
+
+    vela_verde = (
+        cierre > apertura
+    )
+
+    # ==========================================
+    # CONDICIONES DEL ENVOLVENTE
+    # ==========================================
+
+    # La apertura de la vela verde debe estar
+    # en o por debajo del cierre de la vela roja.
+    apertura_envuelve = (
+        apertura < minimo_anterior
+    )
+
+    # El cierre de la vela verde debe estar
+    # en o por encima de la apertura de la vela roja.
+    cierre_envuelve = (
+        cierre > maximo_anterior
+    )
+
+    # ==========================================
+    # ENVOLVENTE ALCISTA
+    # ==========================================
+
+    es_envolvente_alcista = (
+        vela_roja
+        and
+        vela_verde
+        and
+        apertura_envuelve
+        and
+        cierre_envuelve
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_envolvente_alcista:
+
+        print(
+            f"🔴🟢🟢 ENVOLVENTE ALCISTA DETECTADA: "
+            f"{symbol}"
+        )
+
+        print(
+            f"Vela anterior:\n"
+            f"Open: {apertura_anterior}\n"
+            f"Close: {cierre_anterior}"
+        )
+
+        print(
+            f"Vela envolvente:\n"
+            f"Open: {apertura}\n"
+            f"Close: {cierre}\n"
+            f"High: {maximo}\n"
+            f"Low: {minimo}"
+        )
+
+        print(
+            f"Apertura envuelve: "
+            f"{apertura_envuelve}"
+        )
+
+        print(
+            f"Cierre envuelve: "
+            f"{cierre_envuelve}"
+        )
+
+        print(
+            f"Confirmación: "
+            f"{close > maximo}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = (
+        close > maximo
+    )
+
+    return (
+        es_envolvente_alcista
+        and
+        confirmacion
+    )
 
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
@@ -2195,7 +2329,14 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # MARUBOZU ALCISTA
         # ==========================================
 
-        if marubozu_alcista(symbol, close):
+        #if marubozu_alcista(symbol, close):
+        #    return True
+        
+        # ==========================================
+        # ENVOLVENTE ALCISTA
+        # ==========================================
+
+        if envolvente_alcista(symbol, close):
             return True
 
         # ==========================================
