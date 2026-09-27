@@ -2265,6 +2265,154 @@ def envolvente_alcista(symbol, close):
         confirmacion
     )
 
+def clara_entre_las_nubes(symbol, close):
+
+    with symbols_lock:
+
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # ==========================================
+    # NECESITAMOS 2 VELAS CERRADAS
+    # ==========================================
+
+    if len(velas) < 2:
+        return False
+
+    # ==========================================
+    # VELA ROJA
+    # ==========================================
+
+    vela_roja = velas[-2]
+
+    apertura_roja = vela_roja["open"]
+    cierre_roja = vela_roja["close"]
+    maximo_roja = vela_roja["high"]
+    minimo_roja = vela_roja["low"]
+
+    # ==========================================
+    # VELA VERDE
+    # ==========================================
+
+    vela_verde = velas[-1]
+
+    apertura_verde = vela_verde["open"]
+    cierre_verde = vela_verde["close"]
+    maximo_verde = vela_verde["high"]
+    minimo_verde = vela_verde["low"]
+
+    # ==========================================
+    # CONDICIÓN 1
+    # VELA ROJA
+    # ==========================================
+
+    es_roja = (
+        cierre_roja < apertura_roja
+    )
+
+    # ==========================================
+    # CONDICIÓN 2
+    # VELA VERDE
+    # ==========================================
+
+    es_verde = (
+        cierre_verde > apertura_verde
+    )
+
+    # ==========================================
+    # CUERPO DE LA VELA ROJA
+    # ==========================================
+
+    cuerpo_rojo = abs(
+        apertura_roja - cierre_roja
+    )
+    
+    cuerpo_verde = abs(
+        apertura_verde - cierre_verde
+    )
+
+    if cuerpo_rojo <= 0 or cuerpo_verde <= 0:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 3
+    # LA VERDE PENETRA EL CUERPO DE LA ROJA
+    # ==========================================
+
+    penetracion = (
+        maximo_verde < apertura_roja
+        and
+        cierre_verde > cierre_roja
+        and
+        apertura_verde < minimo_roja
+    )
+
+    # ==========================================
+    # PATRÓN
+    # ==========================================
+
+    es_clara_entre_las_nubes = (
+        es_roja
+        and
+        es_verde
+        and
+        penetracion
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_clara_entre_las_nubes:
+
+        print(
+            f"☀️ CLARA ENTRE LAS NUBES DETECTADA: "
+            f"{symbol}"
+        )
+
+        print(
+            f"VELA ROJA\n"
+            f"Open: {apertura_roja}\n"
+            f"Close: {cierre_roja}\n"
+            f"High: {maximo_roja}\n"
+            f"Low: {minimo_roja}"
+        )
+
+        print(
+            f"VELA VERDE\n"
+            f"Open: {apertura_verde}\n"
+            f"Close: {cierre_verde}\n"
+            f"High: {maximo_verde}\n"
+            f"Low: {minimo_verde}"
+        )
+
+        print(
+            f"Penetración: {penetracion}"
+        )
+
+        print(
+            f"Confirmación:"
+            f" {close > maximo_roja}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = (
+        close > maximo_roja
+    )
+
+    return (
+        es_clara_entre_las_nubes
+        and
+        confirmacion
+    )
+
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
     with symbols_lock:
@@ -2336,7 +2484,14 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # ENVOLVENTE ALCISTA
         # ==========================================
 
-        if envolvente_alcista(symbol, close):
+        #if envolvente_alcista(symbol, close):
+        #    return True
+
+        # ==========================================
+        # CLARA ENTRE LAS NUBES
+        # ==========================================
+
+        if clara_entre_las_nubes(symbol, close):
             return True
 
         # ==========================================
