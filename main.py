@@ -2413,6 +2413,187 @@ def clara_entre_las_nubes(symbol, close):
         confirmacion
     )
 
+def harami_alcista(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # ==========================================
+    # NECESITAMOS AL MENOS 2 VELAS CERRADAS
+    # ==========================================
+
+    if len(velas) < 2:
+        return False
+
+    # ==========================================
+    # VELA ANTERIOR
+    # = VELA ROJA GRANDE
+    # ==========================================
+
+    vela_roja = velas[-2]
+
+    apertura_roja = vela_roja["open"]
+    cierre_roja = vela_roja["close"]
+    maximo_roja = vela_roja["high"]
+    minimo_roja = vela_roja["low"]
+    
+
+    # ==========================================
+    # VELA ACTUAL CERRADA
+    # = VELA VERDE PEQUEÑA
+    # ==========================================
+
+    vela_verde = velas[-1]
+
+    apertura_verde = vela_verde["open"]
+    cierre_verde = vela_verde["close"]
+    maximo_verde = vela_verde["high"]
+    minimo_verde = vela_verde["low"]
+
+    # ==========================================
+    # CONDICIÓN 1
+    # VELA ANTERIOR ROJA
+    # ==========================================
+
+    es_roja = (
+        cierre_roja < apertura_roja
+    )
+    
+    if es_roja == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 2
+    # VELA ACTUAL VERDE
+    # ==========================================
+
+    es_verde = (
+        cierre_verde > apertura_verde
+    )
+    
+    if es_verde == False:
+        return False
+
+    # ==========================================
+    # CUERPOS
+    # ==========================================
+
+    cuerpo_roja = abs(
+        apertura_roja - cierre_roja
+    )
+
+    cuerpo_verde = abs(
+        apertura_verde - cierre_verde
+    )
+
+    if cuerpo_roja <= 0 or cuerpo_verde <= 0:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 3
+    # CUERPO DE LA VELA VERDE
+    # COMPLETAMENTE DENTRO DEL CUERPO ROJO
+    # ==========================================
+
+    es_envolvente = (
+        apertura_roja > maximo_verde
+        and
+        cierre_roja < minimo_verde
+    )
+
+    # ==========================================
+    # CONDICIÓN 4
+    # LA SEGUNDA VELA DEBE SER PEQUEÑA
+    # RESPECTO A LA PRIMERA
+    # ==========================================
+
+    #cuerpo_pequeno = (
+    #    cuerpo_actual <= cuerpo_anterior * 0.50
+    #)
+
+    # ==========================================
+    # HARAMI ALCISTA
+    # ==========================================
+
+    es_harami_alcista = (
+        es_roja
+        and
+        es_verde
+        and
+        es_envolvente
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_harami_alcista:
+
+        print(
+            f"🔴🔴🟢 HARAMI ALCISTA DETECTADO: "
+            f"{symbol}"
+        )
+
+        print(
+            f"VELA ROJA\n"
+            f"Open: {apertura_roja}\n"
+            f"Close: {cierre_roja}\n"
+            f"High: {maximo_roja}\n"
+            f"Low: {minimo_roja}"
+        )
+
+        print(
+            f"VELA VERDE\n"
+            f"Open: {apertura_verde}\n"
+            f"Close: {cierre_verde}\n"
+            f"High: {maximo_verde}\n"
+            f"Low: {minimo_verde}"
+        )
+
+        print(
+            f"Cuerpo vela roja: "
+            f"{cuerpo_roja}"
+        )
+
+        print(
+            f"Cuerpo vela verde: "
+            f"{cuerpo_verde}"
+        )
+
+        print(
+            f"Cuerpo dentro: "
+            f"{es_envolvente}"
+        )
+
+        #print(
+        #    f"Cuerpo pequeño: "
+        #    f"{cuerpo_pequeno}"
+        #)
+
+        print(
+            f"Confirmación: "
+            f"{close > maximo_roja}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = (
+        close > maximo_roja
+    )
+
+    return (
+        es_harami_alcista
+        and
+        confirmacion
+    )
+
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
     with symbols_lock:
@@ -2486,13 +2667,20 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
 
         #if envolvente_alcista(symbol, close):
         #    return True
+        
+        # ==========================================
+        # HARAMI ALCISTA
+        # ==========================================
+
+        if harami_alcista(symbol, close):
+            return True
 
         # ==========================================
         # CLARA ENTRE LAS NUBES
         # ==========================================
 
-        if clara_entre_las_nubes(symbol, close):
-            return True
+        #if clara_entre_las_nubes(symbol, close):
+        #    return True
 
         # ==========================================
         # MARTILLO INVERTIDO
