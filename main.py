@@ -2593,6 +2593,169 @@ def harami_alcista(symbol, close):
         and
         confirmacion
     )
+    
+def suelo_pinzas(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # ==========================================
+    # NECESITAMOS AL MENOS 2 VELAS CERRADAS
+    # ==========================================
+
+    if len(velas) < 2:
+        return False
+
+    # ==========================================
+    # PRIMERA VELA
+    # = VELA ROJA
+    # ==========================================
+
+    vela_roja = velas[-2]
+
+    apertura_roja = vela_roja["open"]
+    cierre_roja = vela_roja["close"]
+    maximo_roja = vela_roja["high"]
+    minimo_roja = vela_roja["low"]
+
+    # ==========================================
+    # SEGUNDA VELA
+    # = VELA VERDE
+    # ==========================================
+
+    vela_verde = velas[-1]
+
+    apertura_verde = vela_verde["open"]
+    cierre_verde = vela_verde["close"]
+    maximo_verde = vela_verde["high"]
+    minimo_verde = vela_verde["low"]
+
+    # ==========================================
+    # CONDICIÓN 1
+    # PRIMERA VELA ROJA
+    # ==========================================
+
+    es_roja = (
+        cierre_roja < apertura_roja
+    )
+    
+    if es_roja == False:
+        return False
+    
+    cuerpo_roja = abs(cierre_roja - apertura_roja)
+    rango_roja = maximo_roja - minimo_roja
+
+    if cuerpo_roja <= rango_roja * 0.30:
+        return False
+    # ==========================================
+    # CONDICIÓN 2
+    # SEGUNDA VELA VERDE
+    # ==========================================
+
+    es_verde = (
+        cierre_verde > apertura_verde
+    )
+    
+    if es_verde == False:
+        return False
+
+    cuerpo_verde = abs(cierre_verde - apertura_verde)
+    rango_verde = maximo_verde - minimo_verde
+    
+    if cuerpo_verde <= rango_verde * 0.30:
+        return False
+
+    #Máximo de pinzas
+    maximo_pinzas = max(maximo_roja, maximo_verde)
+
+    # ==========================================
+    # CONDICIÓN 3
+    # MÍNIMOS PRÁCTICAMENTE IGUALES
+    # ==========================================
+
+    tolerancia = minimo_roja * 0.0005
+
+    minimos_iguales = (
+        abs(minimo_roja - minimo_verde)
+        <= tolerancia
+    )
+
+    # ==========================================
+    # SUELO PINZAS
+    # ==========================================
+
+    es_suelo_pinzas = (
+        es_roja
+        and
+        es_verde
+        and
+        minimos_iguales
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_suelo_pinzas:
+
+        print(
+            f"📌 SUELO PINZAS DETECTADO: {symbol}"
+        )
+
+        print(
+            f"VELA ROJA\n"
+            f"Open: {apertura_roja}\n"
+            f"Close: {cierre_roja}\n"
+            f"High: {maximo_roja}\n"
+            f"Low: {minimo_roja}"
+        )
+
+        print(
+            f"VELA VERDE\n"
+            f"Open: {apertura_verde}\n"
+            f"Close: {cierre_verde}\n"
+            f"High: {maximo_verde}\n"
+            f"Low: {minimo_verde}"
+        )
+
+        print(
+            f"Diferencia mínimos: "
+            f"{abs(minimo_roja - minimo_verde)}"
+        )
+
+        print(
+            f"Tolerancia: {tolerancia}"
+        )
+
+        print(
+            f"Mínimos iguales: "
+            f"{minimos_iguales}"
+        )
+
+        print(
+            f"Confirmación: "
+            f"{close > maximo_pinzas}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = (
+        close > maximo_pinzas
+    )
+
+    return (
+        es_suelo_pinzas
+        and
+        confirmacion
+    )
+
 
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
@@ -2672,7 +2835,14 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # HARAMI ALCISTA
         # ==========================================
 
-        if harami_alcista(symbol, close):
+        #if harami_alcista(symbol, close):
+        #    return True
+        
+        # ==========================================
+        # SUELO PINZAS
+        # ==========================================
+
+        if suelo_pinzas(symbol, close):
             return True
 
         # ==========================================
