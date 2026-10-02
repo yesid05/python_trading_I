@@ -2977,6 +2977,311 @@ def contraataque_alcista(symbol, close):
         confirmacion
     )
 
+def estrella_matutina(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # ==========================================
+    # NECESITAMOS 3 VELAS CERRADAS
+    # ==========================================
+
+    if len(velas) < 3:
+        return False
+
+    # ==========================================
+    # PRIMERA VELA
+    # = VELA BAJISTA GRANDE
+    # ==========================================
+
+    vela_1 = velas[-3]
+
+    apertura_1 = vela_1["open"]
+    cierre_1 = vela_1["close"]
+    maximo_1 = vela_1["high"]
+    minimo_1 = vela_1["low"]
+
+    # ==========================================
+    # SEGUNDA VELA
+    # = VELA PEQUEÑA
+    # ==========================================
+
+    vela_2 = velas[-2]
+
+    apertura_2 = vela_2["open"]
+    cierre_2 = vela_2["close"]
+    maximo_2 = vela_2["high"]
+    minimo_2 = vela_2["low"]
+
+    # ==========================================
+    # TERCERA VELA
+    # = VELA ALCISTA
+    # ==========================================
+
+    vela_3 = velas[-1]
+
+    apertura_3 = vela_3["open"]
+    cierre_3 = vela_3["close"]
+    maximo_3 = vela_3["high"]
+    minimo_3 = vela_3["low"]
+
+    # ==========================================
+    # RANGOS
+    # ==========================================
+
+    rango_1 = maximo_1 - minimo_1
+    rango_2 = maximo_2 - minimo_2
+    rango_3 = maximo_3 - minimo_3
+
+    # ==========================================
+    # CUERPOS
+    # ==========================================
+
+    cuerpo_1 = abs(
+        cierre_1 - apertura_1
+    )
+
+    cuerpo_2 = abs(
+        cierre_2 - apertura_2
+    )
+
+    cuerpo_3 = abs(
+        cierre_3 - apertura_3
+    )
+
+    # ==========================================
+    # VALIDACIONES
+    # ==========================================
+
+    if (
+        rango_1 <= 0
+        or
+        rango_2 <= 0
+        or
+        rango_3 <= 0
+    ):
+        return False
+
+    if (
+        cuerpo_1 <= 0
+        or
+        cuerpo_2 <= 0
+        or
+        cuerpo_3 <= 0
+    ):
+        return False
+
+    # ==========================================
+    # CONDICIÓN 1
+    # PRIMERA VELA ROJA
+    # ==========================================
+
+    vela_1_roja = (
+        cierre_1 < apertura_1
+    )
+    
+    if vela_1_roja == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 2
+    # PRIMERA VELA RELATIVAMENTE GRANDE
+    # ==========================================
+
+    vela_1_grande = (
+        cuerpo_1 >= rango_1 * 0.50
+    )
+
+    # ==========================================
+    # CONDICIÓN 3
+    # SEGUNDA VELA PEQUEÑA
+    # ==========================================
+
+    vela_2_pequena = (
+        cuerpo_2 <= rango_2 * 0.40
+    )
+    
+
+    # ==========================================
+    # CONDICIÓN 4
+    # LA SEGUNDA VELA DEBE SER PEQUEÑA
+    # COMPARADA CON LA PRIMERA
+    # ==========================================
+
+    cuerpo_2_pequeno = (
+        cuerpo_2 <= cuerpo_1 * 0.50
+    )
+    
+    # ==========================================
+    # VELA 2 EN LA PARTE INFERIOR DE VELA 1
+    # SIN EXIGIR GAP
+    # ==========================================
+
+    vela_2_abajo = (
+        maximo_2 <= cierre_1
+    )
+
+    if vela_2_abajo == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 5
+    # TERCERA VELA VERDE
+    # ==========================================
+
+    vela_3_verde = (
+        cierre_3 > apertura_3
+    )
+    
+    if vela_3_verde == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 6
+    # TERCERA VELA RELATIVAMENTE FUERTE
+    # ==========================================
+
+    vela_3_grande = (
+        cuerpo_3 >= rango_3 * 0.50
+    )
+
+    # ==========================================
+    # CONDICIÓN 7
+    # LA TERCERA VELA SUPERA EL 50%
+    # DEL CUERPO DE LA PRIMERA VELA
+    # ==========================================
+
+    mitad_cuerpo_primera = (
+        cierre_1
+        +
+        cuerpo_1 / 2
+    )
+
+    supera_mitad_primera = (
+        cierre_3 > mitad_cuerpo_primera
+    )
+
+    # ==========================================
+    # CONDICIÓN 8
+    # Máximo de las tres velas
+    # ==========================================
+    maximo_estrella_matutina = max(maximo_1, maximo_2, maximo_3)
+
+    # ==========================================
+    # ESTRELLA MATUTINA
+    # ==========================================
+
+    es_estrella_matutina = (
+        vela_1_roja
+        and
+        vela_1_grande
+        and
+        vela_2_pequena
+        and
+        cuerpo_2_pequeno
+        and
+        vela_3_verde
+        and
+        vela_3_grande
+        and
+        supera_mitad_primera
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_estrella_matutina:
+
+        print(
+            f"🌅 ESTRELLA MATUTINA DETECTADA: "
+            f"{symbol}"
+        )
+
+        print(
+            f"VELA 1 - BAJISTA\n"
+            f"Open: {apertura_1}\n"
+            f"Close: {cierre_1}\n"
+            f"High: {maximo_1}\n"
+            f"Low: {minimo_1}"
+        )
+
+        print(
+            f"VELA 2 - PEQUEÑA\n"
+            f"Open: {apertura_2}\n"
+            f"Close: {cierre_2}\n"
+            f"High: {maximo_2}\n"
+            f"Low: {minimo_2}"
+        )
+
+        print(
+            f"VELA 3 - ALCISTA\n"
+            f"Open: {apertura_3}\n"
+            f"Close: {cierre_3}\n"
+            f"High: {maximo_3}\n"
+            f"Low: {minimo_3}"
+        )
+
+        print(
+            f"Cuerpo vela 1: {cuerpo_1}\n"
+            f"Cuerpo vela 2: {cuerpo_2}\n"
+            f"Cuerpo vela 3: {cuerpo_3}"
+        )
+
+        print(
+            f"Vela 1 grande: "
+            f"{vela_1_grande}"
+        )
+
+        print(
+            f"Vela 2 pequeña: "
+            f"{vela_2_pequena}"
+        )
+
+        print(
+            f"Cuerpo 2 pequeño respecto a 1: "
+            f"{cuerpo_2_pequeno}"
+        )
+
+        print(
+            f"Vela 3 grande: "
+            f"{vela_3_grande}"
+        )
+
+        print(
+            f"Mitad cuerpo vela 1: "
+            f"{mitad_cuerpo_primera}"
+        )
+
+        print(
+            f"Cierre vela 3 sobre mitad: "
+            f"{supera_mitad_primera}"
+        )
+
+        print(
+            f"Confirmación: "
+            f"{close > maximo_estrella_matutina}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = (
+        close > maximo_estrella_matutina
+    )
+
+    return (
+        es_estrella_matutina
+        and
+        confirmacion
+    )
+
 
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
@@ -3070,8 +3375,8 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # SUELO PINZAS
         # ==========================================
 
-        if contraataque_alcista(symbol, close):
-            return True
+        #if contraataque_alcista(symbol, close):
+        #    return True
 
         # ==========================================
         # CLARA ENTRE LAS NUBES
@@ -3120,6 +3425,13 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         #    volume
         #):
         #    return True
+        
+        # ==========================================
+        # ESTRELLA MATUTINA
+        # ==========================================
+
+        if estrella_matutina(symbol, close):
+            return True
         
         return False
 
