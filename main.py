@@ -2756,6 +2756,227 @@ def suelo_pinzas(symbol, close):
         confirmacion
     )
 
+def contraataque_alcista(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # ==========================================
+    # NECESITAMOS AL MENOS 2 VELAS CERRADAS
+    # ==========================================
+
+    if len(velas) < 2:
+        return False
+
+    # ==========================================
+    # PRIMERA VELA
+    # = VELA BAJISTA
+    # ==========================================
+
+    vela_roja = velas[-2]
+
+    apertura_roja = vela_roja["open"]
+    cierre_roja = vela_roja["close"]
+    maximo_roja = vela_roja["high"]
+    minimo_roja = vela_roja["low"]
+
+    # ==========================================
+    # SEGUNDA VELA
+    # = VELA ALCISTA
+    # ==========================================
+
+    vela_verde = velas[-1]
+
+    apertura_verde = vela_verde["open"]
+    cierre_verde = vela_verde["close"]
+    maximo_verde = vela_verde["high"]
+    minimo_verde = vela_verde["low"]
+
+    # ==========================================
+    # CONDICIÓN 1
+    # PRIMERA VELA ROJA
+    # ==========================================
+
+    es_roja = (
+        cierre_roja < apertura_roja
+    )
+
+    if es_roja == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 2
+    # SEGUNDA VELA VERDE
+    # ==========================================
+
+    es_verde = (
+        cierre_verde > apertura_verde
+    )
+
+    if es_verde == False:
+        return False
+
+    # ==========================================
+    # CUERPOS
+    # ==========================================
+
+    cuerpo_roja = abs(
+        apertura_roja - cierre_roja
+    )
+
+    cuerpo_verde = abs(
+        cierre_verde - apertura_verde
+    )
+
+    rango_rojo = (
+        maximo_roja - minimo_roja
+    )
+
+    rango_verde = (
+        maximo_verde - minimo_verde
+    )
+
+    if (
+        cuerpo_roja <= 0
+        or
+        cuerpo_verde <= 0
+        or
+        rango_rojo <= 0
+        or
+        rango_verde <= 0
+    ):
+        return False
+
+    # ==========================================
+    # CONDICIÓN 3
+    # CUERPOS IMPORTANTES
+    # ==========================================
+
+    cuerpo_rojo_grande = (
+        cuerpo_roja >= rango_rojo * 0.30
+    )
+
+    cuerpo_verde_grande = (
+        cuerpo_verde >= rango_verde * 0.30
+    )
+
+    # ==========================================
+    # CONDICIÓN 4
+    # LA SEGUNDA VELA ABRE POR DEBAJO
+    # DEL CIERRE DE LA PRIMERA
+    # ==========================================
+
+    apertura_bajista = (
+        apertura_verde < minimo_roja
+    )
+
+    # ==========================================
+    # CONDICIÓN 5
+    # CIERRES PRÁCTICAMENTE IGUALES
+    # ==========================================
+
+    tolerancia = cierre_roja * 0.0005
+
+    cierres_cercanos = (
+        abs(cierre_verde - cierre_roja)
+        <= tolerancia
+    )
+
+    # ==========================================
+    # CONTRAATAQUE ALCISTA
+    # ==========================================
+
+    es_contraataque = (
+        cuerpo_rojo_grande
+        and
+        cuerpo_verde_grande
+        and
+        apertura_bajista
+        and
+        cierres_cercanos
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_contraataque:
+
+        print(
+            f"⚔️ CONTRAATAQUE ALCISTA DETECTADO: "
+            f"{symbol}"
+        )
+
+        print(
+            f"VELA ROJA\n"
+            f"Open: {apertura_roja}\n"
+            f"Close: {cierre_roja}\n"
+            f"High: {maximo_roja}\n"
+            f"Low: {minimo_roja}"
+        )
+
+        print(
+            f"VELA VERDE\n"
+            f"Open: {apertura_verde}\n"
+            f"Close: {cierre_verde}\n"
+            f"High: {maximo_verde}\n"
+            f"Low: {minimo_verde}"
+        )
+
+        print(
+            f"Cuerpo rojo: "
+            f"{cuerpo_roja}"
+        )
+
+        print(
+            f"Cuerpo verde: "
+            f"{cuerpo_verde}"
+        )
+
+        print(
+            f"Apertura por debajo: "
+            f"{apertura_bajista}"
+        )
+
+        print(
+            f"Diferencia entre cierres: "
+            f"{abs(cierre_verde - cierre_roja)}"
+        )
+
+        print(
+            f"Tolerancia: "
+            f"{tolerancia}"
+        )
+
+        print(
+            f"Cierres cercanos: "
+            f"{cierres_cercanos}"
+        )
+
+        print(
+            f"Confirmación: "
+            f"{close > maximo_roja}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = (
+        close > maximo_roja
+    )
+
+    return (
+        es_contraataque
+        and
+        confirmacion
+    )
+
 
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
@@ -2842,7 +3063,14 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # SUELO PINZAS
         # ==========================================
 
-        if suelo_pinzas(symbol, close):
+        #if suelo_pinzas(symbol, close):
+        #    return True
+
+        # ==========================================
+        # SUELO PINZAS
+        # ==========================================
+
+        if contraataque_alcista(symbol, close):
             return True
 
         # ==========================================
