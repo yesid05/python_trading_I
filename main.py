@@ -3282,6 +3282,379 @@ def estrella_matutina(symbol, close):
         confirmacion
     )
 
+def tres_escalones_alcistas(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # ==========================================
+    # NECESITAMOS 4 VELAS CERRADAS
+    # LA QUINTA VELA SE ESTÁ FORMANDO
+    # ==========================================
+
+    if len(velas) < 4:
+        return False
+
+    # ==========================================
+    # PRIMERA VELA
+    # = VELA ALCISTA GRANDE
+    # ==========================================
+
+    vela_1 = velas[-4]
+
+    apertura_1 = vela_1["open"]
+    cierre_1 = vela_1["close"]
+    maximo_1 = vela_1["high"]
+    minimo_1 = vela_1["low"]
+
+    # ==========================================
+    # SEGUNDA VELA
+    # = VELA BAJISTA PEQUEÑA
+    # ==========================================
+
+    vela_2 = velas[-3]
+
+    apertura_2 = vela_2["open"]
+    cierre_2 = vela_2["close"]
+    maximo_2 = vela_2["high"]
+    minimo_2 = vela_2["low"]
+
+    # ==========================================
+    # TERCERA VELA
+    # = VELA BAJISTA PEQUEÑA
+    # ==========================================
+
+    vela_3 = velas[-2]
+
+    apertura_3 = vela_3["open"]
+    cierre_3 = vela_3["close"]
+    maximo_3 = vela_3["high"]
+    minimo_3 = vela_3["low"]
+
+    # ==========================================
+    # CUARTA VELA
+    # = VELA BAJISTA PEQUEÑA
+    # ==========================================
+
+    vela_4 = velas[-1]
+
+    apertura_4 = vela_4["open"]
+    cierre_4 = vela_4["close"]
+    maximo_4 = vela_4["high"]
+    minimo_4 = vela_4["low"]
+
+    # ==========================================
+    # RANGOS
+    # ==========================================
+
+    rango_1 = maximo_1 - minimo_1
+    rango_2 = maximo_2 - minimo_2
+    rango_3 = maximo_3 - minimo_3
+    rango_4 = maximo_4 - minimo_4
+
+    # ==========================================
+    # CUERPOS
+    # ==========================================
+
+    cuerpo_1 = abs(
+        cierre_1 - apertura_1
+    )
+
+    cuerpo_2 = abs(
+        cierre_2 - apertura_2
+    )
+
+    cuerpo_3 = abs(
+        cierre_3 - apertura_3
+    )
+
+    cuerpo_4 = abs(
+        cierre_4 - apertura_4
+    )
+
+    # ==========================================
+    # VALIDACIONES BÁSICAS
+    # ==========================================
+
+    if (
+        rango_1 <= 0
+        or
+        rango_2 <= 0
+        or
+        rango_3 <= 0
+        or
+        rango_4 <= 0
+    ):
+        return False
+
+    if (
+        cuerpo_1 <= 0
+        or
+        cuerpo_2 <= 0
+        or
+        cuerpo_3 <= 0
+        or
+        cuerpo_4 <= 0
+    ):
+        return False
+
+    # ==========================================
+    # CONDICIÓN 1
+    # PRIMERA VELA VERDE
+    # ==========================================
+
+    vela_1_verde = (
+        cierre_1 > apertura_1
+    )
+
+    if vela_1_verde == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 2
+    # PRIMERA VELA GRANDE
+    # ==========================================
+
+    vela_1_grande = (
+        cuerpo_1 >= rango_1 * 0.50
+    )
+
+    if vela_1_grande == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 3
+    # TRES VELAS BAJISTAS
+    # ==========================================
+
+    vela_2_roja = (
+        cierre_2 < apertura_2
+    )
+    
+    if vela_2_roja == False:
+        return False
+
+    vela_3_roja = (
+        cierre_3 < apertura_3
+    )
+    
+    if vela_3_roja == False:
+        return False
+
+    vela_4_roja = (
+        cierre_4 < apertura_4
+    )
+    
+    if vela_4_roja == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 4
+    # LAS TRES VELAS SON PEQUEÑAS
+    # ==========================================
+
+    vela_2_pequena = (
+        cuerpo_2 <= rango_2 * 0.40
+    )
+    
+    if vela_2_pequena == False:
+        return False
+
+    vela_3_pequena = (
+        cuerpo_3 <= rango_3 * 0.40
+    )
+    
+    if vela_3_pequena == False:
+        return False
+
+    vela_4_pequena = (
+        cuerpo_4 <= rango_4 * 0.40
+    )
+    
+    if vela_4_pequena == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 5
+    # LAS TRES VELAS ESTÁN DENTRO
+    # DEL RANGO DE LA PRIMERA VELA
+    # ==========================================
+
+    vela_2_dentro = (
+        maximo_2 <= maximo_1
+        and
+        minimo_2 >= minimo_1
+    )
+    
+    if vela_2_dentro == False:
+        return False
+
+    vela_3_dentro = (
+        maximo_3 <= maximo_1
+        and
+        minimo_3 >= minimo_1
+    )
+    
+    if vela_3_dentro == False:
+        return False
+
+    vela_4_dentro = (
+        maximo_4 <= maximo_1
+        and
+        minimo_4 >= minimo_1
+    )
+    
+    if vela_4_dentro == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 6
+    # LOS CIERRES FORMAN ESCALONES
+    # DESCENDENTES
+    # ==========================================
+
+    escalones_bajistas = (
+        cierre_2 < cierre_1
+        and
+        cierre_3 < cierre_2
+        and
+        cierre_4 < cierre_3
+    )
+    
+    if escalones_bajistas == False:
+        return False
+
+    # ==========================================
+    # MÁXIMO DE LAS 4 VELAS CERRADAS
+    # ==========================================
+
+    maximo_tres_escalones = max(
+        maximo_1,
+        maximo_2,
+        maximo_3,
+        maximo_4
+    )
+
+    # ==========================================
+    # PATRÓN TRES ESCALONES ALCISTAS
+    # ==========================================
+
+    es_tres_escalones = (
+        vela_1_verde
+        and
+        vela_1_grande
+        and
+        vela_2_roja
+        and
+        vela_3_roja
+        and
+        vela_4_roja
+        and
+        vela_2_pequena
+        and
+        vela_3_pequena
+        and
+        vela_4_pequena
+        and
+        vela_2_dentro
+        and
+        vela_3_dentro
+        and
+        vela_4_dentro
+        and
+        escalones_bajistas
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_tres_escalones:
+
+        print(
+            f"🟢🔴🔴🔴 TRES ESCALONES ALCISTAS DETECTADO: "
+            f"{symbol}"
+        )
+
+        print(
+            f"VELA 1 - ALCISTA GRANDE\n"
+            f"Open: {apertura_1}\n"
+            f"Close: {cierre_1}\n"
+            f"High: {maximo_1}\n"
+            f"Low: {minimo_1}\n"
+            f"Cuerpo: {cuerpo_1}\n"
+            f"Rango: {rango_1}"
+        )
+
+        print(
+            f"VELA 2 - BAJISTA PEQUEÑA\n"
+            f"Open: {apertura_2}\n"
+            f"Close: {cierre_2}\n"
+            f"High: {maximo_2}\n"
+            f"Low: {minimo_2}\n"
+            f"Cuerpo: {cuerpo_2}\n"
+            f"Dentro: {vela_2_dentro}"
+        )
+
+        print(
+            f"VELA 3 - BAJISTA PEQUEÑA\n"
+            f"Open: {apertura_3}\n"
+            f"Close: {cierre_3}\n"
+            f"High: {maximo_3}\n"
+            f"Low: {minimo_3}\n"
+            f"Cuerpo: {cuerpo_3}\n"
+            f"Dentro: {vela_3_dentro}"
+        )
+
+        print(
+            f"VELA 4 - BAJISTA PEQUEÑA\n"
+            f"Open: {apertura_4}\n"
+            f"Close: {cierre_4}\n"
+            f"High: {maximo_4}\n"
+            f"Low: {minimo_4}\n"
+            f"Cuerpo: {cuerpo_4}\n"
+            f"Dentro: {vela_4_dentro}"
+        )
+
+        print(
+            f"Máximo patrón: "
+            f"{maximo_tres_escalones}"
+        )
+
+        print(
+            f"Precio actual quinta vela: "
+            f"{close}"
+        )
+
+        print(
+            f"Ruptura del máximo: "
+            f"{close > maximo_tres_escalones}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    #
+    # LA QUINTA VELA TODAVÍA SE ESTÁ FORMANDO
+    # ==========================================
+
+    confirmacion = (
+        close > maximo_tres_escalones
+    )
+
+    # ==========================================
+    # COMPRA
+    # ==========================================
+
+    return (
+        es_tres_escalones
+        and
+        confirmacion
+    )
 
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
     
@@ -3430,7 +3803,14 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # ESTRELLA MATUTINA
         # ==========================================
 
-        if estrella_matutina(symbol, close):
+        #if estrella_matutina(symbol, close):
+        #    return True
+        
+        # ==========================================
+        # TRES ESCALONES ALCISTAS
+        # ==========================================
+
+        if tres_escalones_alcistas(symbol, close):
             return True
         
         return False
