@@ -3655,9 +3655,322 @@ def tres_escalones_alcistas(symbol, close):
         and
         confirmacion
     )
+    
+def bebe_abandonado_alcista(symbol, close):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+
+    # ==========================================
+    # NECESITAMOS 3 VELAS CERRADAS
+    # ==========================================
+
+    if len(velas) < 3:
+        return False
+
+    # ==========================================
+    # PRIMERA VELA
+    # = VELA BAJISTA GRANDE
+    # ==========================================
+
+    vela_1 = velas[-3]
+
+    apertura_1 = vela_1["open"]
+    cierre_1 = vela_1["close"]
+    maximo_1 = vela_1["high"]
+    minimo_1 = vela_1["low"]
+
+    # ==========================================
+    # SEGUNDA VELA
+    # = DOJI / VELA MUY PEQUEÑA
+    # ==========================================
+
+    vela_2 = velas[-2]
+
+    apertura_2 = vela_2["open"]
+    cierre_2 = vela_2["close"]
+    maximo_2 = vela_2["high"]
+    minimo_2 = vela_2["low"]
+
+    # ==========================================
+    # TERCERA VELA
+    # = VELA ALCISTA
+    # ==========================================
+
+    vela_3 = velas[-1]
+
+    apertura_3 = vela_3["open"]
+    cierre_3 = vela_3["close"]
+    maximo_3 = vela_3["high"]
+    minimo_3 = vela_3["low"]
+
+    # ==========================================
+    # RANGOS
+    # ==========================================
+
+    rango_1 = maximo_1 - minimo_1
+    rango_2 = maximo_2 - minimo_2
+    rango_3 = maximo_3 - minimo_3
+
+    # ==========================================
+    # CUERPOS
+    # ==========================================
+
+    cuerpo_1 = abs(
+        cierre_1 - apertura_1
+    )
+
+    cuerpo_2 = abs(
+        cierre_2 - apertura_2
+    )
+
+    cuerpo_3 = abs(
+        cierre_3 - apertura_3
+    )
+
+    # ==========================================
+    # VALIDACIONES BÁSICAS
+    # ==========================================
+
+    if (
+        rango_1 <= 0
+        or
+        rango_2 <= 0
+        or
+        rango_3 <= 0
+    ):
+        return False
+
+    if (
+        cuerpo_1 <= 0
+        or
+        cuerpo_2 < 0
+        or
+        cuerpo_3 <= 0
+    ):
+        return False
+
+    # ==========================================
+    # CONDICIÓN 1
+    # PRIMERA VELA ROJA
+    # ==========================================
+
+    vela_1_roja = (
+        cierre_1 < apertura_1
+    )
+
+    if vela_1_roja == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 2
+    # PRIMERA VELA RELATIVAMENTE GRANDE
+    # ==========================================
+
+    vela_1_grande = (
+        cuerpo_1 >= rango_1 * 0.50
+    )
+
+    if vela_1_grande == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 3
+    # SEGUNDA VELA = DOJI / MUY PEQUEÑA
+    # ==========================================
+
+    doji = (
+        cuerpo_2 <= rango_2 * 0.10
+    )
+
+    if doji == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 4
+    # DOJI SEPARADO DE LA PRIMERA VELA
+    #
+    # EL MÍNIMO DEL DOJI DEBE ESTAR
+    # POR DEBAJO DEL MÍNIMO DE LA PRIMERA
+    #
+    # Para un gap bajista estricto:
+    #
+    # máximo doji < mínimo primera
+    # ==========================================
+
+    gap_bajista = (
+        maximo_2 < minimo_1
+    )
+
+    if gap_bajista == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 5
+    # TERCERA VELA VERDE
+    # ==========================================
+
+    vela_3_verde = (
+        cierre_3 > apertura_3
+    )
+
+    if vela_3_verde == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 6
+    # TERCERA VELA RELATIVAMENTE FUERTE
+    # ==========================================
+
+    vela_3_grande = (
+        cuerpo_3 >= rango_3 * 0.50
+    )
+
+    if vela_3_grande == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 7
+    # GAP ALCISTA
+    #
+    # EL MÍNIMO DE LA TERCERA VELA
+    # DEBE ESTAR POR ENCIMA DEL MÁXIMO
+    # DEL DOJI
+    # ==========================================
+
+    gap_alcista = (
+        minimo_3 > maximo_2
+    )
+
+    if gap_alcista == False:
+        return False
+
+    # ==========================================
+    # MÁXIMO DEL PATRÓN
+    # ==========================================
+
+    maximo_bebe_abandonado = max(
+        maximo_1,
+        maximo_2,
+        maximo_3
+    )
+
+    # ==========================================
+    # BEBÉ ABANDONADO ALCISTA
+    # ==========================================
+
+    es_bebe_abandonado = (
+        vela_1_roja
+        and
+        vela_1_grande
+        and
+        doji
+        and
+        gap_bajista
+        and
+        vela_3_verde
+        and
+        vela_3_grande
+        and
+        gap_alcista
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_bebe_abandonado:
+
+        print(
+            f"👶🌅 BEBÉ ABANDONADO ALCISTA DETECTADO: "
+            f"{symbol}"
+        )
+
+        print(
+            f"VELA 1 - BAJISTA\n"
+            f"Open: {apertura_1}\n"
+            f"Close: {cierre_1}\n"
+            f"High: {maximo_1}\n"
+            f"Low: {minimo_1}\n"
+            f"Cuerpo: {cuerpo_1}\n"
+            f"Rango: {rango_1}"
+        )
+
+        print(
+            f"VELA 2 - DOJI\n"
+            f"Open: {apertura_2}\n"
+            f"Close: {cierre_2}\n"
+            f"High: {maximo_2}\n"
+            f"Low: {minimo_2}\n"
+            f"Cuerpo: {cuerpo_2}\n"
+            f"Rango: {rango_2}"
+        )
+
+        print(
+            f"VELA 3 - ALCISTA\n"
+            f"Open: {apertura_3}\n"
+            f"Close: {cierre_3}\n"
+            f"High: {maximo_3}\n"
+            f"Low: {minimo_3}\n"
+            f"Cuerpo: {cuerpo_3}\n"
+            f"Rango: {rango_3}"
+        )
+
+        print(
+            f"Doji: "
+            f"{doji}"
+        )
+
+        print(
+            f"Gap bajista: "
+            f"{gap_bajista}"
+        )
+
+        print(
+            f"Gap alcista: "
+            f"{gap_alcista}"
+        )
+
+        print(
+            f"Máximo patrón: "
+            f"{maximo_bebe_abandonado}"
+        )
+
+        print(
+            f"Close actual: "
+            f"{close}"
+        )
+
+        print(
+            f"Confirmación: "
+            f"{close > maximo_bebe_abandonado}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    # ==========================================
+
+    confirmacion = (
+        close > maximo_bebe_abandonado
+    )
+
+    # ==========================================
+    # COMPRA
+    # ==========================================
+
+    return (
+        es_bebe_abandonado
+        and
+        confirmacion
+    )
+
 
 def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
-    
     with symbols_lock:
         velas = velas_memoria.get(symbol)
         if velas is None:
@@ -3810,7 +4123,13 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # TRES ESCALONES ALCISTAS
         # ==========================================
 
-        if tres_escalones_alcistas(symbol, close):
+        #if tres_escalones_alcistas(symbol, close):
+        #    return True
+        
+        # ==========================================
+        # BEBÉ ABANDONADO
+        # ==========================================
+        if bebe_abandonado_alcista(symbol, close):
             return True
         
         return False
