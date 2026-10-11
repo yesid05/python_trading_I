@@ -3970,50 +3970,425 @@ def bebe_abandonado_alcista(symbol, close):
     )
 
 
-def tres_soldados_blancos(symbol,close,open_time,open_price, volume):
+def tres_soldados_blancos(symbol, close):
+
     with symbols_lock:
         velas = velas_memoria.get(symbol)
+
         if velas is None:
             return False
-        ultimas_3 = list(velas)[-3:]
-        ultimas_9 = list(velas)[-9:]
 
-    # Necesitamos 3 velas cerradas
-    if len(ultimas_3) < 3:
+        velas = list(velas)
+
+    # ==========================================
+    # NECESITAMOS 3 VELAS CERRADAS
+    # LA CUARTA VELA SE ESTÁ FORMANDO
+    # ==========================================
+
+    if len(velas) < 3:
         return False
-        
-        
-    # -----------------------------
-    # Estructura alcista 
-    # -----------------------------
-    alcista = estructura_alcista(ultimas_9)
-    
-    # 1. Tres velas verdes
-    tres_verdes = all(
-        vela["close"] > vela["open"]
-        for vela in ultimas_3
-    )
-        
-    # Calcular el cambio de la vela
-    cambios = [
-        ((v["close"] - v["open"]) / v["open"]) * 100
-        for v in ultimas_3
-    ]
-        
-    # Todas las velas deben tener un cambio > 0.1% y < 1%
-    velas_fuertes = all(c > 0.1 for c in cambios)
 
-    #El máximo de las tres velas
-    maximo = max(v["high"] for v in ultimas_3)
-    
-    if tres_verdes and velas_fuertes:
-        print(f"Moneda {symbol}")
-        print(f"Cambios % {cambios}")
-        print(f"Máximo {close > maximo} Close {close} Máximo {maximo}")
-        print(f"Estructura alcista {alcista}")
-        imprimir(ultimas_3)
-        print("=================")
-    return tres_verdes and velas_fuertes and close > maximo and alcista
+    # ==========================================
+    # PRIMERA VELA
+    # = SOLDADO 1
+    # ==========================================
+
+    vela_1 = velas[-3]
+
+    apertura_1 = vela_1["open"]
+    cierre_1 = vela_1["close"]
+    maximo_1 = vela_1["high"]
+    minimo_1 = vela_1["low"]
+
+    # ==========================================
+    # SEGUNDA VELA
+    # = SOLDADO 2
+    # ==========================================
+
+    vela_2 = velas[-2]
+
+    apertura_2 = vela_2["open"]
+    cierre_2 = vela_2["close"]
+    maximo_2 = vela_2["high"]
+    minimo_2 = vela_2["low"]
+
+    # ==========================================
+    # TERCERA VELA
+    # = SOLDADO 3
+    # ==========================================
+
+    vela_3 = velas[-1]
+
+    apertura_3 = vela_3["open"]
+    cierre_3 = vela_3["close"]
+    maximo_3 = vela_3["high"]
+    minimo_3 = vela_3["low"]
+
+    # ==========================================
+    # RANGOS
+    # ==========================================
+
+    rango_1 = maximo_1 - minimo_1
+    rango_2 = maximo_2 - minimo_2
+    rango_3 = maximo_3 - minimo_3
+
+    # ==========================================
+    # CUERPOS
+    # ==========================================
+
+    cuerpo_1 = abs(
+        cierre_1 - apertura_1
+    )
+
+    cuerpo_2 = abs(
+        cierre_2 - apertura_2
+    )
+
+    cuerpo_3 = abs(
+        cierre_3 - apertura_3
+    )
+
+    # ==========================================
+    # VALIDACIONES BÁSICAS
+    # ==========================================
+
+    if (
+        rango_1 <= 0
+        or
+        rango_2 <= 0
+        or
+        rango_3 <= 0
+    ):
+        return False
+
+    if (
+        cuerpo_1 <= 0
+        or
+        cuerpo_2 <= 0
+        or
+        cuerpo_3 <= 0
+    ):
+        return False
+
+    # ==========================================
+    # CONDICIÓN 1
+    # LAS 3 VELAS SON ALCISTAS
+    # ==========================================
+
+    vela_1_verde = (
+        cierre_1 > apertura_1
+    )
+
+    if vela_1_verde == False:
+        return False
+
+    vela_2_verde = (
+        cierre_2 > apertura_2
+    )
+
+    if vela_2_verde == False:
+        return False
+
+    vela_3_verde = (
+        cierre_3 > apertura_3
+    )
+
+    if vela_3_verde == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 2
+    # LAS 3 VELAS TIENEN CUERPOS IMPORTANTES
+    # ==========================================
+
+    vela_1_grande = (
+        cuerpo_1 >= rango_1 * 0.50
+    )
+
+    if vela_1_grande == False:
+        return False
+
+    vela_2_grande = (
+        cuerpo_2 >= rango_2 * 0.50
+    )
+
+    if vela_2_grande == False:
+        return False
+
+    vela_3_grande = (
+        cuerpo_3 >= rango_3 * 0.50
+    )
+
+    if vela_3_grande == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 3
+    # CADA CIERRE ES SUPERIOR AL ANTERIOR
+    # ==========================================
+
+    escalones_alcistas = (
+        cierre_2 > cierre_1
+        and
+        cierre_3 > cierre_2
+    )
+
+    if escalones_alcistas == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 4
+    # LAS APERTURAS DE LAS VELAS 2 Y 3
+    # DEBEN ESTAR DENTRO DEL CUERPO
+    # DE LA VELA ANTERIOR
+    # ==========================================
+
+    apertura_2_dentro = (
+        apertura_2 >= apertura_1
+        and
+        apertura_2 <= cierre_1
+    )
+
+    if apertura_2_dentro == False:
+        return False
+
+    apertura_3_dentro = (
+        apertura_3 >= apertura_2
+        and
+        apertura_3 <= cierre_2
+    )
+
+    if apertura_3_dentro == False:
+        return False
+
+    # ==========================================
+    # CONDICIÓN 5
+    # MECHA SUPERIOR PEQUEÑA
+    #
+    # BUSCAMOS QUE CIERREN CERCA DEL MÁXIMO
+    # ==========================================
+
+    mecha_superior_1 = (
+        maximo_1 - cierre_1
+    )
+
+    mecha_superior_2 = (
+        maximo_2 - cierre_2
+    )
+
+    mecha_superior_3 = (
+        maximo_3 - cierre_3
+    )
+
+    mecha_superior_pequena_1 = (
+        mecha_superior_1 <= rango_1 * 0.20
+    )
+
+    mecha_superior_pequena_2 = (
+        mecha_superior_2 <= rango_2 * 0.20
+    )
+
+    mecha_superior_pequena_3 = (
+        mecha_superior_3 <= rango_3 * 0.20
+    )
+
+    if (
+        mecha_superior_pequena_1 == False
+        or
+        mecha_superior_pequena_2 == False
+        or
+        mecha_superior_pequena_3 == False
+    ):
+        return False
+
+    # ==========================================
+    # CONDICIÓN 6
+    # LAS VELAS NO DEBEN SER EXCESIVAMENTE
+    # GRANDES RESPECTO A LA ANTERIOR
+    #
+    # EVITA DETECTAR UNA VELA EXPLOSIVA
+    # ==========================================
+
+    segunda_no_exagerada = (
+        cuerpo_2 <= cuerpo_1 * 1.50
+    )
+
+    tercera_no_exagerada = (
+        cuerpo_3 <= cuerpo_2 * 1.50
+    )
+
+    if (
+        segunda_no_exagerada == False
+        or
+        tercera_no_exagerada == False
+    ):
+        return False
+
+    # ==========================================
+    # MÁXIMO DEL PATRÓN
+    # ==========================================
+
+    maximo_tres_soldados = max(
+        maximo_1,
+        maximo_2,
+        maximo_3
+    )
+
+    # ==========================================
+    # TRES SOLDADOS BLANCOS
+    # ==========================================
+
+    es_tres_soldados = (
+        vela_1_verde
+        and
+        vela_2_verde
+        and
+        vela_3_verde
+        and
+        vela_1_grande
+        and
+        vela_2_grande
+        and
+        vela_3_grande
+        and
+        escalones_alcistas
+        and
+        apertura_2_dentro
+        and
+        apertura_3_dentro
+        and
+        mecha_superior_pequena_1
+        and
+        mecha_superior_pequena_2
+        and
+        mecha_superior_pequena_3
+        and
+        segunda_no_exagerada
+        and
+        tercera_no_exagerada
+    )
+
+    # ==========================================
+    # INFORMACIÓN
+    # ==========================================
+
+    if es_tres_soldados:
+
+        print(
+            f"⚔️🟢 TRES SOLDADOS BLANCOS DETECTADOS: "
+            f"{symbol}"
+        )
+
+        print(
+            f"VELA 1 - SOLDADO 1\n"
+            f"Open: {apertura_1}\n"
+            f"Close: {cierre_1}\n"
+            f"High: {maximo_1}\n"
+            f"Low: {minimo_1}\n"
+            f"Cuerpo: {cuerpo_1}\n"
+            f"Rango: {rango_1}"
+        )
+
+        print(
+            f"VELA 2 - SOLDADO 2\n"
+            f"Open: {apertura_2}\n"
+            f"Close: {cierre_2}\n"
+            f"High: {maximo_2}\n"
+            f"Low: {minimo_2}\n"
+            f"Cuerpo: {cuerpo_2}\n"
+            f"Rango: {rango_2}"
+        )
+
+        print(
+            f"VELA 3 - SOLDADO 3\n"
+            f"Open: {apertura_3}\n"
+            f"Close: {cierre_3}\n"
+            f"High: {maximo_3}\n"
+            f"Low: {minimo_3}\n"
+            f"Cuerpo: {cuerpo_3}\n"
+            f"Rango: {rango_3}"
+        )
+
+        print(
+            f"Cuerpo vela 1: "
+            f"{cuerpo_1}"
+        )
+
+        print(
+            f"Cuerpo vela 2: "
+            f"{cuerpo_2}"
+        )
+
+        print(
+            f"Cuerpo vela 3: "
+            f"{cuerpo_3}"
+        )
+
+        print(
+            f"Escalones alcistas: "
+            f"{escalones_alcistas}"
+        )
+
+        print(
+            f"Apertura vela 2 dentro: "
+            f"{apertura_2_dentro}"
+        )
+
+        print(
+            f"Apertura vela 3 dentro: "
+            f"{apertura_3_dentro}"
+        )
+
+        print(
+            f"Mecha superior vela 1: "
+            f"{mecha_superior_1}"
+        )
+
+        print(
+            f"Mecha superior vela 2: "
+            f"{mecha_superior_2}"
+        )
+
+        print(
+            f"Mecha superior vela 3: "
+            f"{mecha_superior_3}"
+        )
+
+        print(
+            f"Máximo patrón: "
+            f"{maximo_tres_soldados}"
+        )
+
+        print(
+            f"Close actual cuarta vela: "
+            f"{close}"
+        )
+
+        print(
+            f"Confirmación: "
+            f"{close > maximo_tres_soldados}"
+        )
+
+    # ==========================================
+    # CONFIRMACIÓN
+    #
+    # LA CUARTA VELA TODAVÍA SE ESTÁ FORMANDO
+    # ==========================================
+
+    confirmacion = (
+        close > maximo_tres_soldados
+    )
+
+    # ==========================================
+    # COMPRA
+    # ==========================================
+
+    return (
+        es_tres_soldados
+        and
+        confirmacion
+    )
+
 
 def analizar_moneda(symbol,close,open_time,open_price, volume):
 
@@ -4103,14 +4478,14 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # TRES SOLDADOS BLANCOS
         # ==========================================
 
-        #if tres_soldados_blancos(
-        #    symbol,
-        #    close,
+        if tres_soldados_blancos(
+            symbol,
+            close,
         #    open_time,
         #    open_price,
         #    volume
-        #):
-        #    return True
+        ):
+            return True
         
         # ==========================================
         # ESTRELLA MATUTINA
@@ -4129,8 +4504,8 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # ==========================================
         # BEBÉ ABANDONADO
         # ==========================================
-        if bebe_abandonado_alcista(symbol, close):
-            return True
+        #if bebe_abandonado_alcista(symbol, close):
+        #    return True
         
         return False
 
