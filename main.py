@@ -37,7 +37,7 @@ USD = "USDC"
 TAKE_PROFIT_PCT = 0.001
 MAX_POSICIONES = 1
 
-ATR_PERIODO = 14
+ATR_PERIODO = 16
 ATR_VALORES_MEMORIA = 4
 ATR_PENDIENTE_MINIMA = 0.01
 
@@ -49,13 +49,15 @@ ARCHIVO_POSICION = "posicion_actual.json"
 # CONTROL DE GANANCIA DIARIA
 # ==========================================================
 
-GANANCIA_DIARIA_OBJETIVO = 0.05       # 1%
+GANANCIA_DIARIA_OBJETIVO = 0.01       # 1%
 HORA_INICIO_DIA = 19                  # 19:00 Colombia
 ARCHIVO_RESULTADO_DIARIO = "resultado_diario.json"
 
 from zoneinfo import ZoneInfo
 
 ZONA_COLOMBIA = ZoneInfo("America/Bogota")
+
+RVOL = 1.20
 
 resultado_diario = {}
 
@@ -2116,7 +2118,6 @@ def marubozu_alcista(symbol, close):
         print(
             f"Confirmación: {close > maximo}"
         )
-
     # ==========================================
     # CONFIRMACIÓN
     # ==========================================
@@ -4389,6 +4390,53 @@ def tres_soldados_blancos(symbol, close):
         confirmacion
     )
 
+def calcular_volumen_relativo_rvol(symbol,volume):
+    
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+        
+    if len(velas) < 20:
+        return False
+    
+    # ==========================================
+    # VOLUMEN PROMEDIO DE LAS ÚLTIMAS 20 VELAS
+    # ==========================================
+
+    ultimas_20 = velas[-20:]
+
+    volumen_promedio_20 = sum(
+        v["volume"]
+        for v in ultimas_20
+    ) / 20
+    
+    #if volumen_promedio_20 <= 0:
+    #    return False
+
+    # ==========================================
+    # RVOL
+    # ==========================================
+    
+    rvol = (volume / volumen_promedio_20)
+    
+    volumen_fuerte = (
+        rvol >= RVOL
+    )
+    
+    print(
+        f"CALCULAR EL VOLUMEN RELATIVO - RVOL\n"
+        f"Symbol {symbol}\n"
+        f"Volumen de referencia: {volume}\n"
+        f"Volumen promedio de 20 velas: {volumen_promedio_20}\n"
+        f"RVOL: {rvol:.2f}\n"
+        f"Volumen fuerte: {volumen_fuerte}"
+    )
+    
+    return volumen_fuerte
 
 def analizar_moneda(symbol,close,open_time,open_price, volume):
 
@@ -4408,8 +4456,8 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # MARUBOZU ALCISTA
         # ==========================================
 
-        #if marubozu_alcista(symbol, close):
-        #    return True
+        if marubozu_alcista(symbol, close):
+            return True
         
         # ==========================================
         # ENVOLVENTE ALCISTA
@@ -4478,14 +4526,14 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # TRES SOLDADOS BLANCOS
         # ==========================================
 
-        if tres_soldados_blancos(
-            symbol,
-            close,
+        #if tres_soldados_blancos(
+        #    symbol,
+        #    close,
         #    open_time,
         #    open_price,
         #    volume
-        ):
-            return True
+        #):
+        #    return True
         
         # ==========================================
         # ESTRELLA MATUTINA
