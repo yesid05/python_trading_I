@@ -45,11 +45,11 @@ VELAS_MEMORIA = ATR_PERIODO + ATR_VALORES_MEMORIA
 
 ARCHIVO_POSICION = "posicion_actual.json"
 
-# ==========================================================
+# ===============================================INITUSDC===========
 # CONTROL DE GANANCIA DIARIA
 # ==========================================================
 
-GANANCIA_DIARIA_OBJETIVO = 0.01       # 1%
+GANANCIA_DIARIA_OBJETIVO = 0.05       # 1%
 HORA_INICIO_DIA = 19                  # 19:00 Colombia
 ARCHIVO_RESULTADO_DIARIO = "resultado_diario.json"
 
@@ -1247,7 +1247,7 @@ def estructura_alcista(velas):
         min_2 > min_1
     )
 
-def martillo(symbol, close):
+def martillo(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -1340,6 +1340,12 @@ def martillo(symbol, close):
         and
         cuerpo_pequeno
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_martillo:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     if es_martillo:
 
@@ -1360,7 +1366,8 @@ def martillo(symbol, close):
         )
 
         print(
-            f"Confirmación: {close > maximo}"
+            f"Confirmación: {close > maximo}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -1375,9 +1382,11 @@ def martillo(symbol, close):
         es_martillo
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
-def martillo_invertido(symbol, close):
+def martillo_invertido(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -1473,6 +1482,9 @@ def martillo_invertido(symbol, close):
         cuerpo_pequeno
     )
 
+    if es_martillo_invertido:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
+
     # ==========================================
     # INFORMACIÓN
     # ==========================================
@@ -1499,7 +1511,8 @@ def martillo_invertido(symbol, close):
         )
 
         print(
-            f"Confirmación: {close > maximo}"
+            f"Confirmación: {close > maximo}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -1512,9 +1525,11 @@ def martillo_invertido(symbol, close):
         es_martillo_invertido
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
-def doji_libelula(symbol, close):
+def doji_libelula(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -1613,6 +1628,12 @@ def doji_libelula(symbol, close):
     )
 
     # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_doji_libelula:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
+    
+    # ==========================================
     # INFORMACIÓN
     # ==========================================
 
@@ -1638,7 +1659,8 @@ def doji_libelula(symbol, close):
         )
 
         print(
-            f"Confirmación: {close > maximo}"
+            f"Confirmación: {close > maximo}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -1653,9 +1675,11 @@ def doji_libelula(symbol, close):
         es_doji_libelula
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
-def doji_piernas_largas(symbol, close):
+def doji_piernas_largas(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -1752,6 +1776,12 @@ def doji_piernas_largas(symbol, close):
         and
         mecha_inferior_larga
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_doji_piernas_largas:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     # ==========================================
     # INFORMACIÓN
@@ -1780,7 +1810,8 @@ def doji_piernas_largas(symbol, close):
         )
 
         print(
-            f"Confirmación: {close > maximo}"
+            f"Confirmación: {close > maximo}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -1795,9 +1826,11 @@ def doji_piernas_largas(symbol, close):
         es_doji_piernas_largas
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
-def doji_rickshaw(symbol, close):
+def doji_rickshaw(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -1921,6 +1954,12 @@ def doji_rickshaw(symbol, close):
         and
         mechas_equilibradas
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_doji_rickshaw:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     # ==========================================
     # INFORMACIÓN
@@ -1957,7 +1996,8 @@ def doji_rickshaw(symbol, close):
 
         print(
             f"Confirmación: "
-            f"{close > maximo}"
+            f"{close > maximo}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -1972,9 +2012,11 @@ def doji_rickshaw(symbol, close):
         es_doji_rickshaw
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
-def marubozu_alcista(symbol, close):
+def marubozu_alcista(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -2087,6 +2129,12 @@ def marubozu_alcista(symbol, close):
         and
         mecha_inferior_pequena
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_marubozu_alcista:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     # ==========================================
     # INFORMACIÓN
@@ -2116,7 +2164,8 @@ def marubozu_alcista(symbol, close):
         )
 
         print(
-            f"Confirmación: {close > maximo}"
+            f"Confirmación: {close > maximo}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
     # ==========================================
     # CONFIRMACIÓN
@@ -2130,9 +2179,11 @@ def marubozu_alcista(symbol, close):
         es_marubozu_alcista
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
     
-def envolvente_alcista(symbol, close):
+def envolvente_alcista(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -2211,6 +2262,12 @@ def envolvente_alcista(symbol, close):
         and
         cierre_envuelve
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_envolvente_alcista:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     # ==========================================
     # INFORMACIÓN
@@ -2249,7 +2306,8 @@ def envolvente_alcista(symbol, close):
 
         print(
             f"Confirmación: "
-            f"{close > maximo}"
+            f"{close > maximo}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -2264,9 +2322,11 @@ def envolvente_alcista(symbol, close):
         es_envolvente_alcista
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
-def clara_entre_las_nubes(symbol, close):
+def clara_entre_las_nubes(symbol, close, volume):
 
     with symbols_lock:
 
@@ -2363,6 +2423,12 @@ def clara_entre_las_nubes(symbol, close):
         and
         penetracion
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_clara_entre_las_nubes:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     # ==========================================
     # INFORMACIÓN
@@ -2397,7 +2463,8 @@ def clara_entre_las_nubes(symbol, close):
 
         print(
             f"Confirmación:"
-            f" {close > maximo_roja}"
+            f" {close > maximo_roja}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -2412,9 +2479,11 @@ def clara_entre_las_nubes(symbol, close):
         es_clara_entre_las_nubes
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
-def harami_alcista(symbol, close):
+def harami_alcista(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -2528,6 +2597,12 @@ def harami_alcista(symbol, close):
         and
         es_envolvente
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_harami_alcista:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     # ==========================================
     # INFORMACIÓN
@@ -2578,7 +2653,8 @@ def harami_alcista(symbol, close):
 
         print(
             f"Confirmación: "
-            f"{close > maximo_roja}"
+            f"{close > maximo_roja}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -2593,9 +2669,11 @@ def harami_alcista(symbol, close):
         es_harami_alcista
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
     
-def suelo_pinzas(symbol, close):
+def suelo_pinzas(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -2697,6 +2775,12 @@ def suelo_pinzas(symbol, close):
         and
         minimos_iguales
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_suelo_pinzas:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     # ==========================================
     # INFORMACIÓN
@@ -2740,7 +2824,8 @@ def suelo_pinzas(symbol, close):
 
         print(
             f"Confirmación: "
-            f"{close > maximo_pinzas}"
+            f"{close > maximo_pinzas}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -2755,9 +2840,11 @@ def suelo_pinzas(symbol, close):
         es_suelo_pinzas
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
-def contraataque_alcista(symbol, close):
+def contraataque_alcista(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -2901,6 +2988,12 @@ def contraataque_alcista(symbol, close):
         and
         cierres_cercanos
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_contraataque:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     # ==========================================
     # INFORMACIÓN
@@ -2961,7 +3054,8 @@ def contraataque_alcista(symbol, close):
 
         print(
             f"Confirmación: "
-            f"{close > maximo_roja}"
+            f"{close > maximo_roja}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -2976,9 +3070,11 @@ def contraataque_alcista(symbol, close):
         es_contraataque
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
-def estrella_matutina(symbol, close):
+def estrella_matutina(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -3192,6 +3288,12 @@ def estrella_matutina(symbol, close):
         and
         supera_mitad_primera
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_estrella_matutina:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     # ==========================================
     # INFORMACIÓN
@@ -3266,7 +3368,8 @@ def estrella_matutina(symbol, close):
 
         print(
             f"Confirmación: "
-            f"{close > maximo_estrella_matutina}"
+            f"{close > maximo_estrella_matutina}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -3281,9 +3384,11 @@ def estrella_matutina(symbol, close):
         es_estrella_matutina
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
-def tres_escalones_alcistas(symbol, close):
+def tres_escalones_alcistas(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -3570,6 +3675,12 @@ def tres_escalones_alcistas(symbol, close):
         and
         escalones_bajistas
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_tres_escalones:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     # ==========================================
     # INFORMACIÓN
@@ -3634,7 +3745,8 @@ def tres_escalones_alcistas(symbol, close):
 
         print(
             f"Ruptura del máximo: "
-            f"{close > maximo_tres_escalones}"
+            f"{close > maximo_tres_escalones}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -3655,9 +3767,11 @@ def tres_escalones_alcistas(symbol, close):
         es_tres_escalones
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
     
-def bebe_abandonado_alcista(symbol, close):
+def bebe_abandonado_alcista(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -3881,6 +3995,12 @@ def bebe_abandonado_alcista(symbol, close):
         gap_alcista
     )
 
+     # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_bebe_abandonado:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
+        
     # ==========================================
     # INFORMACIÓN
     # ==========================================
@@ -3949,7 +4069,8 @@ def bebe_abandonado_alcista(symbol, close):
 
         print(
             f"Confirmación: "
-            f"{close > maximo_bebe_abandonado}"
+            f"{close > maximo_bebe_abandonado}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -3968,10 +4089,12 @@ def bebe_abandonado_alcista(symbol, close):
         es_bebe_abandonado
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
 
-def tres_soldados_blancos(symbol, close):
+def tres_soldados_blancos(symbol, close, volume):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -4268,6 +4391,12 @@ def tres_soldados_blancos(symbol, close):
         and
         tercera_no_exagerada
     )
+    
+    # ==========================================
+    # Calcular el volumen relativo - RVOL
+    # ==========================================
+    if es_tres_soldados:
+        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
     # ==========================================
     # INFORMACIÓN
@@ -4367,7 +4496,8 @@ def tres_soldados_blancos(symbol, close):
 
         print(
             f"Confirmación: "
-            f"{close > maximo_tres_soldados}"
+            f"{close > maximo_tres_soldados}\n"
+            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
         )
 
     # ==========================================
@@ -4388,6 +4518,8 @@ def tres_soldados_blancos(symbol, close):
         es_tres_soldados
         and
         confirmacion
+        and
+        volumen_fuerte_rvol
     )
 
 def calcular_volumen_relativo_rvol(symbol,volume):
@@ -4449,111 +4581,105 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # MARTILLO
         # ==========================================
 
-        #if martillo(symbol, close):
-        #    return True
+        if martillo(symbol, close, volume):
+            return True
         
         # ==========================================
         # MARUBOZU ALCISTA
         # ==========================================
 
-        if marubozu_alcista(symbol, close):
+        if marubozu_alcista(symbol, close, volume):
             return True
         
         # ==========================================
         # ENVOLVENTE ALCISTA
         # ==========================================
 
-        #if envolvente_alcista(symbol, close):
-        #    return True
+        if envolvente_alcista(symbol, close, volume):
+            return True
         
         # ==========================================
         # HARAMI ALCISTA
         # ==========================================
 
-        #if harami_alcista(symbol, close):
-        #    return True
+        if harami_alcista(symbol, close, volume):
+            return True
         
         # ==========================================
         # SUELO PINZAS
         # ==========================================
 
-        #if suelo_pinzas(symbol, close):
-        #    return True
+        if suelo_pinzas(symbol, close, volume):
+            return True
 
         # ==========================================
         # SUELO PINZAS
         # ==========================================
 
-        #if contraataque_alcista(symbol, close):
-        #    return True
+        if contraataque_alcista(symbol, close, volume):
+            return True
 
         # ==========================================
         # CLARA ENTRE LAS NUBES
         # ==========================================
 
-        #if clara_entre_las_nubes(symbol, close):
-        #    return True
+        if clara_entre_las_nubes(symbol, close, volume):
+            return True
 
         # ==========================================
         # MARTILLO INVERTIDO
         # ==========================================
 
-        #if martillo_invertido(symbol, close):
-        #    return True
+        if martillo_invertido(symbol, close, volume):
+            return True
 
         # ==========================================
         # DOJI LIBÉLULA
         # ==========================================
 
-        #if doji_libelula(symbol, close):
-        #    return True
+        if doji_libelula(symbol, close, volume):
+            return True
         
         # ==========================================
         # DOJI RICKSHAW
         # ==========================================
 
-        #if doji_rickshaw(symbol, close):
-        #    return True
+        if doji_rickshaw(symbol, close, volume):
+            return True
         
         # ==========================================
         # DOJI DE PIERNAS LARGAS
         # ==========================================
 
-        #if doji_piernas_largas(symbol, close):
-        #    return True
+        if doji_piernas_largas(symbol, close, volume):
+            return True
 
         # ==========================================
         # TRES SOLDADOS BLANCOS
         # ==========================================
 
-        #if tres_soldados_blancos(
-        #    symbol,
-        #    close,
-        #    open_time,
-        #    open_price,
-        #    volume
-        #):
-        #    return True
+        if tres_soldados_blancos(symbol, close, volume):
+            return True
         
         # ==========================================
         # ESTRELLA MATUTINA
         # ==========================================
 
-        #if estrella_matutina(symbol, close):
-        #    return True
+        if estrella_matutina(symbol, close, volume):
+            return True
         
         # ==========================================
         # TRES ESCALONES ALCISTAS
         # ==========================================
 
-        #if tres_escalones_alcistas(symbol, close):
-        #    return True
+        if tres_escalones_alcistas(symbol, close, volume):
+            return True
         
         # ==========================================
         # BEBÉ ABANDONADO
         # ==========================================
-        #if bebe_abandonado_alcista(symbol, close):
-        #    return True
+        if bebe_abandonado_alcista(symbol, close, volume):
+            return True
         
         return False
 
