@@ -45,7 +45,7 @@ RSI_VALORES_MEMORIA = 2
 
 # 14 períodos para calcular el primer RSI,
 # más una vela para disponer de 14 cambios
-VELAS_MEMORIA = 800
+VELAS_MEMORIA = 100
 
 ARCHIVO_POSICION = "posicion_actual.json"
 
@@ -69,7 +69,8 @@ resultado_diario = {}
 usdc = 20
 
 velas_memoria = {}
-rsi_memoria = {}
+# Estado incremental del RSI por símbolo
+rsi_estado = {}
 
 symbols_lock = Lock()
 socket_lock = Lock()
@@ -829,26 +830,14 @@ def cargar_velas_iniciales(symbols):
                     "close": float(k[4]),
                     "volume": float(k[5])
                 })
-                
-            valores_rsi = calcular_ultimos_rsi(
-                list(velas),
-                RSI_PERIODO
-            )
 
             with symbols_lock:
 
                 velas_memoria[symbol] = velas
 
-                if len(valores_rsi) == 2:
-                    rsi_memoria[symbol] = valores_rsi
-                else:
-                    rsi_memoria.pop(symbol, None)
-
-            print(
-                f"✅ {symbol}\n"
-                f"Velas: {len(velas)}\n"
-                f"RSI: {rsi_memoria.get(symbol)}"
-            )
+            # Inicializar el RSI después de guardar las velas.
+            # Esta función hace el cálculo completo una sola vez.
+            inicializar_rsi(symbol)
 
         except BinanceAPIException as e:
             print("❌ Error de la API de Binance")
@@ -1030,7 +1019,7 @@ def actualizar_top20():
             with symbols_lock:
                 for symbol in eliminados:
                     velas_memoria.pop(symbol, None)
-                    rsi_memoria.pop(symbol, None)
+                    rsi_estado.pop(symbol, None)
 
                 symbols_socket = nuevos_symbols
 
@@ -1046,23 +1035,27 @@ def actualizar_top20():
         
         enviar_mensaje_telegram(f"Error inesperado en actualizar_top20(): {e}")
 
-#Paso 1. Crear una función que analice un símbolo
 # ==========================================
-# CÁLCULO DEL RSI
+# CÁLCULO DEL RSI PARA INICIALIZACIÓN
 # ==========================================
 
-def calcular_valores_rsi(velas, periodo=RSI_PERIODO):
-
-    if len(velas) < periodo + 1:
-        return []
-
+def calcular_estado_inicial_rsi(
+    velas,
+    periodo=RSI_PERIODO
+):
     cierres = [
         float(v["close"])
         for v in velas
     ]
 
-    if any(cierre <= 0 for cierre in cierres):
-        return []
+    if len(cierres) < periodo + 1:
+        return None
+
+    if any(
+        not math.isfinite(c) or c <= 0
+        for c in cierres
+    ):
+        return None
 
     cambios = [
         cierres[i] - cierres[i - 1]
@@ -1083,8 +1076,6 @@ def calcular_valores_rsi(velas, periodo=RSI_PERIODO):
     ganancia_media = sum(ganancias[:periodo]) / periodo
     perdida_media = sum(perdidas[:periodo]) / periodo
 
-    valores = []
-
     def convertir_a_rsi(ganancia, perdida):
 
         if ganancia == 0 and perdida == 0:
@@ -1100,14 +1091,13 @@ def calcular_valores_rsi(velas, periodo=RSI_PERIODO):
 
         return 100.0 - (100.0 / (1.0 + rs))
 
-    valores.append(
-        convertir_a_rsi(
-            ganancia_media,
-            perdida_media
-        )
+    rsi_previo = None
+    rsi_actual = convertir_a_rsi(
+        ganancia_media,
+        perdida_media
     )
 
-    # Suavizado de Wilder para las siguientes velas
+    # Suavizado de Wilder sobre el historial restante
     for i in range(periodo, len(cambios)):
 
         ganancia_media = (
@@ -1120,28 +1110,28 @@ def calcular_valores_rsi(velas, periodo=RSI_PERIODO):
             + perdidas[i]
         ) / periodo
 
-        valores.append(
-            convertir_a_rsi(
-                ganancia_media,
-                perdida_media
-            )
+        rsi_previo = rsi_actual
+
+        rsi_actual = convertir_a_rsi(
+            ganancia_media,
+            perdida_media
         )
 
-    return valores
+    return {
+        "ultimo_cierre": cierres[-1],
+        "ganancia_media": ganancia_media,
+        "perdida_media": perdida_media,
+        "rsi_anterior": rsi_previo,
+        "rsi_actual": rsi_actual,
+        "ultimo_open_time": velas[-1]["open_time"]
+    }
 
-def calcular_ultimos_rsi(velas, periodo=RSI_PERIODO):
 
-    valores = calcular_valores_rsi(
-        velas,
-        periodo
-    )
+# ==========================================
+# INICIALIZACIÓN DEL RSI POR SÍMBOLO
+# ==========================================
 
-    if len(valores) < 2:
-        return []
-
-    return valores[-2:]
-
-def actualizar_rsi(symbol):
+def inicializar_rsi(symbol):
 
     try:
 
@@ -1150,21 +1140,139 @@ def actualizar_rsi(symbol):
                 velas_memoria.get(symbol, [])
             )
 
-        valores_rsi = calcular_ultimos_rsi(
+        estado = calcular_estado_inicial_rsi(
             velas,
             RSI_PERIODO
         )
 
-        if len(valores_rsi) != 2:
+        with symbols_lock:
+
+            if estado is None:
+                rsi_estado.pop(symbol, None)
+                return False
+
+            rsi_estado[symbol] = estado
+
+        print(
+            f"📊 {symbol} RSI inicializado: "
+            f"{estado['rsi_actual']:.2f}"
+        )
+
+        return True
+
+    except Exception as e:
+
+        print(
+            f"❌ Error inicializando RSI "
+            f"{symbol}: {e}"
+        )
+
+        return False
+
+
+# ==========================================
+# ACTUALIZACIÓN INCREMENTAL DEL RSI
+# ==========================================
+
+def actualizar_rsi(symbol):
+
+    try:
+
+        # Leer la última vela cerrada y su estado
+        with symbols_lock:
+
+            velas = velas_memoria.get(symbol)
+
+            if not velas:
+                return
+
+            vela = velas[-1].copy()
+
+            estado = rsi_estado.get(symbol)
+
+            if estado is None:
+                return
+
+            # Evitar procesar dos veces la misma vela
+            if (
+                vela["open_time"]
+                <= estado["ultimo_open_time"]
+            ):
+                return
+
+            estado = estado.copy()
+
+        cierre = float(vela["close"])
+
+        if not math.isfinite(cierre) or cierre <= 0:
             return
 
+        cambio = cierre - estado["ultimo_cierre"]
+
+        ganancia = max(cambio, 0.0)
+        perdida = max(-cambio, 0.0)
+
+        periodo = RSI_PERIODO
+
+        # Suavizado de Wilder: O(1)
+        ganancia_media = (
+            estado["ganancia_media"] * (periodo - 1)
+            + ganancia
+        ) / periodo
+
+        perdida_media = (
+            estado["perdida_media"] * (periodo - 1)
+            + perdida
+        ) / periodo
+
+        if ganancia_media == 0 and perdida_media == 0:
+            rsi_actual = 50.0
+
+        elif perdida_media == 0:
+            rsi_actual = 100.0
+
+        elif ganancia_media == 0:
+            rsi_actual = 0.0
+
+        else:
+
+            rs = ganancia_media / perdida_media
+
+            rsi_actual = (
+                100.0 - (100.0 / (1.0 + rs))
+            )
+
+        # Construir el nuevo estado
+        nuevo_estado = {
+            "ultimo_cierre": cierre,
+            "ganancia_media": ganancia_media,
+            "perdida_media": perdida_media,
+            "rsi_anterior": estado["rsi_actual"],
+            "rsi_actual": rsi_actual,
+            "ultimo_open_time": vela["open_time"]
+        }
+
         with symbols_lock:
-            rsi_memoria[symbol] = valores_rsi
+
+            # Evitar sobrescribir un estado actualizado
+            # por otro hilo mientras hacíamos el cálculo.
+            estado_actual = rsi_estado.get(symbol)
+
+            if (
+                estado_actual is None
+                or estado_actual["ultimo_open_time"]
+                != estado["ultimo_open_time"]
+            ):
+                return
+
+            rsi_estado[symbol] = nuevo_estado
 
         print(
             f"📊 {symbol} "
-            f"RSI anterior: {valores_rsi[-2]:.2f} | "
-            f"RSI actual: {valores_rsi[-1]:.2f}"
+            f"RSI anterior: "
+            f"{nuevo_estado['rsi_anterior']:.2f} | "
+            f"RSI actual: "
+            f"{nuevo_estado['rsi_actual']:.2f}"
         )
 
     except Exception as e:
@@ -1174,15 +1282,24 @@ def actualizar_rsi(symbol):
             f"{symbol}: {e}"
         )
 
+
+# ==========================================
+# OBTENER LOS DOS ÚLTIMOS VALORES
+# ==========================================
+
 def obtener_rsi(symbol):
 
     with symbols_lock:
-        valores = rsi_memoria.get(symbol)
 
-        if valores is None or len(valores) < 2:
+        estado = rsi_estado.get(symbol)
+
+        if estado is None:
             return None, None
 
-        return valores[-2], valores[-1]
+        return (
+            estado["rsi_anterior"],
+            estado["rsi_actual"]
+        )
 
 # ==========================================
 # SEÑAL DE SALIDA DE SOBREVENTA
@@ -1195,11 +1312,14 @@ def rsi_ingreso_de_sobrecompra(symbol):
     if rsi_anterior is None or rsi_actual is None:
         return False
 
+    """
     return (
         rsi_anterior < RSI_NIVEL_SOBRECOMPRA
         and
         rsi_actual >= RSI_NIVEL_SOBRECOMPRA
     )
+    """
+    return rsi_actual >= RSI_NIVEL_SOBRECOMPRA
 
 def estructura_alcista(velas):
     if len(velas) < 9:
@@ -1460,9 +1580,11 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # MARUBOZU ALCISTA
         # ==========================================
 
+        #print("Marubozu inicio")
+        
         if marubozu_alcista(symbol, close, volume):
             return True
-        
+        #print("Marubozu fin")
         # ==========================================
         # ENVOLVENTE ALCISTA
         # ==========================================
