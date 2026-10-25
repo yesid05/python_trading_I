@@ -72,6 +72,9 @@ velas_memoria = {}
 # Estado incremental del RSI por símbolo
 rsi_estado = {}
 
+# Estado de la MA20 por símbolo
+ma20_memoria = {}
+
 symbols_lock = Lock()
 socket_lock = Lock()
 
@@ -1312,16 +1315,99 @@ def rsi_ingreso_de_sobrecompra(symbol):
     if rsi_anterior is None or rsi_actual is None:
         return False
 
-    """
+    
     return (
         rsi_anterior < RSI_NIVEL_SOBRECOMPRA
         and
         rsi_actual >= RSI_NIVEL_SOBRECOMPRA
     )
-    """
-    return rsi_actual >= RSI_NIVEL_SOBRECOMPRA
+    
+    #return rsi_actual >= RSI_NIVEL_SOBRECOMPRA
 
-def estructura_alcista(velas):
+def calcular_ma20(symbol):
+
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return None
+
+        velas = list(velas)
+
+    if len(velas) < 20:
+        return None
+
+    ultimas_20 = velas[-20:]
+
+    ma20 = sum(
+        vela["close"]
+        for vela in ultimas_20
+    ) / 20
+
+    return ma20
+
+# ==========================================
+# ACTUALIZACIÓN DE LA MA20
+# ==========================================
+
+def actualizar_ma20(symbol):
+
+    try:
+        with symbols_lock:
+            if symbol not in posiciones:
+                return False
+
+            velas = velas_memoria.get(symbol)
+
+            if velas is None or len(velas) < 20:
+                ma20_memoria.pop(symbol, None)
+                return False
+
+            ultimas_20 = list(velas)[-20:]
+
+        ma20 = sum(
+            vela["close"]
+            for vela in ultimas_20
+        ) / 20
+
+        with symbols_lock:
+            # Confirmar que la posición sigue abierta
+            if symbol not in posiciones:
+                return False
+
+            ma20_memoria[symbol] = ma20
+
+        print(
+            f"📈 {symbol} MA20: {ma20:.8f}"
+        )
+
+        return True
+
+    except Exception as e:
+        print(f"Error actualizando MA20 de {symbol}: {e}")
+        return False
+    
+# ==========================================
+# OBTENER LA MA20 ALMACENADA
+# ==========================================
+
+def obtener_ma20(symbol):
+
+    with symbols_lock:
+        return ma20_memoria.get(symbol)
+    
+
+
+def estructura_alcista(symbol, volume):
+    
+    with symbols_lock:
+        velas = velas_memoria.get(symbol)
+
+        if velas is None:
+            return False
+
+        velas = list(velas)
+    
     if len(velas) < 9:
         return False
     anteriores = velas[-9:-3]
@@ -1333,175 +1419,13 @@ def estructura_alcista(velas):
     min_1 = min(v["low"] for v in grupo_1)
     min_2 = min(v["low"] for v in grupo_2)
 
+
+    volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
+
     return (
         max_2 > max_1
         and
         min_2 > min_1
-    )
-
-def marubozu_alcista(symbol, close, volume):
-
-    with symbols_lock:
-        velas = velas_memoria.get(symbol)
-
-        if velas is None:
-            return False
-
-        velas = list(velas)
-
-    # Necesitamos suficientes velas
-    if len(velas) < 3:
-        return False
-
-    # ==========================================
-    # VELA ANTERIOR
-    # ==========================================
-
-    vela_anterior = velas[-2]
-
-    vela_roja = (
-        vela_anterior["close"] < vela_anterior["open"]
-    )
-
-    # ==========================================
-    # ÚLTIMA VELA CERRADA
-    # = MARUBOZU ALCISTA
-    # ==========================================
-
-    vela = velas[-1]
-
-    apertura = vela["open"]
-    cierre = vela["close"]
-    maximo = vela["high"]
-    minimo = vela["low"]
-
-    # ==========================================
-    # TAMAÑOS DE LA VELA
-    # ==========================================
-
-    cuerpo = abs(cierre - apertura)
-
-    mecha_superior = (
-        maximo - max(apertura, cierre)
-    )
-
-    mecha_inferior = (
-        min(apertura, cierre) - minimo
-    )
-
-    rango = maximo - minimo
-    rango_porcentual = ((maximo - minimo) / minimo) * 100
-
-    # ==========================================
-    # VALIDACIONES
-    # ==========================================
-
-    if rango <= 0 or cuerpo <= 0:
-        return False
-    
-    # Rango porcentual de la vela
-    if rango_porcentual < 0.1:
-        return False
-    
-    # ==========================================
-    # CONDICIÓN 1
-    # VELA VERDE
-    # ==========================================
-
-    vela_verde = (
-        cierre > apertura
-    )
-
-    # ==========================================
-    # CONDICIÓN 2
-    # CUERPO MUY GRANDE
-    # ==========================================
-
-    cuerpo_grande = (
-        cuerpo >= rango * 0.80
-    )
-
-    # ==========================================
-    # CONDICIÓN 3
-    # MECHA SUPERIOR MUY PEQUEÑA
-    # ==========================================
-
-    mecha_superior_pequena = (
-        mecha_superior <= rango * 0.10
-    )
-
-    # ==========================================
-    # CONDICIÓN 4
-    # MECHA INFERIOR MUY PEQUEÑA
-    # ==========================================
-
-    mecha_inferior_pequena = (
-        mecha_inferior <= rango * 0.10
-    )
-
-    # ==========================================
-    # MARUBOZU ALCISTA
-    # ==========================================
-
-    es_marubozu_alcista = (
-        vela_verde
-        and
-        cuerpo_grande
-        and
-        mecha_superior_pequena
-        and
-        mecha_inferior_pequena
-    )
-    
-    # ==========================================
-    # Calcular el volumen relativo - RVOL
-    # ==========================================
-    if es_marubozu_alcista:
-        volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
-
-    # ==========================================
-    # INFORMACIÓN
-    # ==========================================
-
-    if es_marubozu_alcista:
-
-        print(
-            f"🟢 MARUBOZU ALCISTA DETECTADO: "
-            f"{symbol}"
-        )
-
-        print(
-            f"Open: {apertura}\n"
-            f"Close: {cierre}\n"
-            f"High: {maximo}\n"
-            f"Low: {minimo}"
-        )
-
-        print(
-            f"Cuerpo: {cuerpo}\n"
-            f"Mecha superior: {mecha_superior}\n"
-            f"Mecha inferior: {mecha_inferior}\n"
-            f"Rango: {rango}\n"
-            f"Rango porcentual: {rango_porcentual}\n"
-            f"Vela anterior roja: {vela_roja}"
-        )
-
-        print(
-            f"Confirmación: {close > maximo}\n"
-            f"Volumen fuerte - RVOL: {volumen_fuerte_rvol}"
-        )
-    # ==========================================
-    # CONFIRMACIÓN
-    # ==========================================
-
-    confirmacion = (
-        close > maximo
-    )
-
-    return (
-        es_marubozu_alcista
-        and
-        confirmacion
         and
         volumen_fuerte_rvol
     )
@@ -1569,6 +1493,9 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
             f"{symbol}"
         )
         
+        if estructura_alcista(symbol, volume):
+            return True
+        
         # ==========================================
         # MARTILLO
         # ==========================================
@@ -1582,8 +1509,8 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
 
         #print("Marubozu inicio")
         
-        if marubozu_alcista(symbol, close, volume):
-            return True
+        #if marubozu_alcista(symbol, close, volume):
+        #    return True
         #print("Marubozu fin")
         # ==========================================
         # ENVOLVENTE ALCISTA
@@ -1973,6 +1900,9 @@ def comprar(symbol):
         print(order)
         print(posiciones)
         
+        # Inicializar MA20 para la moneda comprada
+        actualizar_ma20(symbol)
+        
         guardar_posicion()
         
         return True
@@ -2017,7 +1947,7 @@ def vender(symbol, precio,perdida):
             # ==========================================
             # TAKE PROFIT
             # ==========================================
-
+            """
             if precio >= posicion["take_profit"]:
                 
                 precio_promedio = estimar_precio_promedio_venta(
@@ -2039,7 +1969,9 @@ def vender(symbol, precio,perdida):
                     print("Vender por Take Profit")
 
                     venta_realizada = True
-
+            """
+            if condicion_venta_ma20(symbol, precio):
+                venta_realizada = True
             # ==========================================
             # TIME STOP DE 24 HORAS
             # ==========================================
@@ -2119,6 +2051,9 @@ def vender(symbol, precio,perdida):
             del posiciones[symbol]
 
             remove_symbol(symbol)
+            
+            with symbols_lock:
+                ma20_memoria.pop(symbol, None)
 
             enviar_mensaje_telegram(
                 f"===VENTA REALIZADA===\n"
@@ -2161,6 +2096,19 @@ def vender(symbol, precio,perdida):
         enviar_mensaje_telegram(f"Error inesperado\nTipo {type(e).__name__}\nMensaje {e}")
 
         return False
+
+def condicion_venta_ma20(symbol, precio):
+
+    ma20 = obtener_ma20(symbol)
+    _, rsi_actual = obtener_rsi(symbol)
+
+    if ma20 is None or rsi_actual is None:
+        return False
+
+    return (
+        precio < ma20
+        and rsi_actual < 70
+    )
 
 def estimar_precio_promedio_venta(symbol, cantidad):
     try:
@@ -2412,6 +2360,9 @@ def procesar(msg):
         # Recalcular RSI cuando cierra la vela
         actualizar_rsi(symbol)
         
+        # Solo actualiza la MA20 si el símbolo está comprado
+        if symbol in posiciones:
+            actualizar_ma20(symbol)
                 
         
     except Exception as e:
