@@ -37,11 +37,13 @@ USD = "USDC"
 TAKE_PROFIT_PCT = 0.001
 MAX_POSICIONES = 1
 
-RSI_PERIODO = 14
+RSI_PERIODO = 10
 RSI_NIVEL_SOBRECOMPRA = 70.0
 
 # Necesitamos el RSI anterior y el actual
 RSI_VALORES_MEMORIA = 2
+
+MA_PERIODO = 10
 
 # 14 períodos para calcular el primer RSI,
 # más una vela para disponer de 14 cambios
@@ -73,7 +75,7 @@ velas_memoria = {}
 rsi_estado = {}
 
 # Estado de la MA20 por símbolo
-ma20_memoria = {}
+ma_memoria = {}
 
 symbols_lock = Lock()
 socket_lock = Lock()
@@ -951,7 +953,7 @@ def obtener_top20_monedas():
 
             # Elimina monedas prácticamente planas
             price_change = float(t["priceChangePercent"])
-            if price_change < 3:
+            if price_change < 1:
                 continue
             
             monedas.append({
@@ -1324,7 +1326,7 @@ def rsi_ingreso_de_sobrecompra(symbol):
     
     #return rsi_actual >= RSI_NIVEL_SOBRECOMPRA
 
-def calcular_ma20(symbol):
+def calcular_ma(symbol):
 
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -1334,23 +1336,23 @@ def calcular_ma20(symbol):
 
         velas = list(velas)
 
-    if len(velas) < 20:
+    if len(velas) < MA_PERIODO:
         return None
 
-    ultimas_20 = velas[-20:]
+    ultimas_20 = velas[-MA_PERIODO:]
 
-    ma20 = sum(
+    ma = sum(
         vela["close"]
         for vela in ultimas_20
-    ) / 20
+    ) / MA_PERIODO
 
-    return ma20
+    return ma
 
 # ==========================================
 # ACTUALIZACIÓN DE LA MA20
 # ==========================================
 
-def actualizar_ma20(symbol):
+def actualizar_ma(symbol):
 
     try:
         with symbols_lock:
@@ -1359,26 +1361,26 @@ def actualizar_ma20(symbol):
 
             velas = velas_memoria.get(symbol)
 
-            if velas is None or len(velas) < 20:
-                ma20_memoria.pop(symbol, None)
+            if velas is None or len(velas) < MA_PERIODO:
+                ma_memoria.pop(symbol, None)
                 return False
 
-            ultimas_20 = list(velas)[-20:]
+            ultimas_20 = list(velas)[-MA_PERIODO:]
 
-        ma20 = sum(
+        ma = sum(
             vela["close"]
             for vela in ultimas_20
-        ) / 20
+        ) / MA_PERIODO
 
         with symbols_lock:
             # Confirmar que la posición sigue abierta
             if symbol not in posiciones:
                 return False
 
-            ma20_memoria[symbol] = ma20
+            ma_memoria[symbol] = ma
 
         print(
-            f"📈 {symbol} MA20: {ma20:.8f}"
+            f"📈 {symbol} MA: {ma:.8f}"
         )
 
         return True
@@ -1391,14 +1393,14 @@ def actualizar_ma20(symbol):
 # OBTENER LA MA20 ALMACENADA
 # ==========================================
 
-def obtener_ma20(symbol):
+def obtener_ma(symbol):
 
     with symbols_lock:
-        return ma20_memoria.get(symbol)
+        return ma_memoria.get(symbol)
     
 
 
-def estructura_alcista(symbol, volume):
+def estructura_alcista(symbol, close, volume):
     
     with symbols_lock:
         velas = velas_memoria.get(symbol)
@@ -1410,6 +1412,10 @@ def estructura_alcista(symbol, volume):
     
     if len(velas) < 9:
         return False
+    
+    ultima_vela = velas[-1]
+    maximo = ultima_vela["high"]
+    
     anteriores = velas[-9:-3]
     mitad = len(anteriores) // 2
     grupo_1 = anteriores[:mitad]
@@ -1426,6 +1432,8 @@ def estructura_alcista(symbol, volume):
         max_2 > max_1
         and
         min_2 > min_1
+        and
+        close > maximo
         and
         volumen_fuerte_rvol
     )
@@ -1493,7 +1501,7 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
             f"{symbol}"
         )
         
-        if estructura_alcista(symbol, volume):
+        if estructura_alcista(symbol, close, volume):
             return True
         
         # ==========================================
@@ -1888,8 +1896,9 @@ def comprar(symbol):
             "take_profit": take_profit(capital_gastado=capital_invertido,cantidad_vendible=float(cantidad_vendible)),
             "stop_loss": stop_loss(precio_actual=precio),
             "fecha_compra": int(time.time() * 1000),
-            "dia_operacion": obtener_dia_trading()
+            "dia_operacion": obtener_dia_trading(),
             #"estado": "ABIERTA"
+            "buscar_ganancia_minima": False
         }
         
         enviar_mensaje_telegram(
@@ -1901,7 +1910,7 @@ def comprar(symbol):
         print(posiciones)
         
         # Inicializar MA20 para la moneda comprada
-        actualizar_ma20(symbol)
+        actualizar_ma(symbol)
         
         guardar_posicion()
         
@@ -1970,8 +1979,95 @@ def vender(symbol, precio,perdida):
 
                     venta_realizada = True
             """
-            if condicion_venta_ma20(symbol, precio):
-                venta_realizada = True
+            buscar_ganancia = posicion.get(
+                "buscar_ganancia_minima",
+                False
+            )
+            
+            if buscar_ganancia:
+
+                if precio >= posicion["take_profit"]:
+                    
+                    precio_promedio = estimar_precio_promedio_venta(
+                    symbol,
+                    float(posicion["cantidad_vendible"])
+                )
+
+                    print(precio_promedio)
+
+                    if (
+                        precio_promedio
+                        and
+                        precio_promedio["precio_promedio"]
+                        >= posicion["take_profit"]
+                        and
+                        precio_promedio["liquidez_completa"]
+                    ):
+                        print(
+                            f"✅ Vender {symbol} por ganancia mínima. "
+                            f"Precio: {precio:.8f} | "
+                            f"Objetivo: "
+                            f"{posicion['take_profit']:.8f}"
+                        )
+
+                        venta_realizada = True
+
+                # No evaluar MA20 ni RSI en esta etapa.
+            
+            elif condicion_venta_ma20(symbol, precio) and buscar_ganancia == False:
+                
+                if precio >= posicion["take_profit"]:
+                
+                    precio_promedio = estimar_precio_promedio_venta(
+                        symbol,
+                        float(posicion["cantidad_vendible"])
+                    )
+
+                    print(precio_promedio)
+
+                    if (
+                        precio_promedio
+                        and
+                        precio_promedio["precio_promedio"]
+                        >= posicion["take_profit"]
+                        and
+                        precio_promedio["liquidez_completa"]
+                    ):
+
+                        print("Vender por Take Profit")
+
+                        venta_realizada = True
+                        
+                    else:
+                        # Activar la búsqueda de ganancia mínima.
+                        posicion["buscar_ganancia_minima"] = True
+
+                        guardar_posicion()
+
+                        enviar_mensaje_telegram(
+                            f"🔄 BÚSQUEDA DE GANANCIA MÍNIMA\n"
+                            f"Símbolo: {symbol}\n"
+                            f"Precio actual: {precio:.8f}\n"
+                            f"Precio objetivo: "
+                            f"{posicion['take_profit']:.8f}\n"
+                            f"Se ignoran MA20 y RSI hasta alcanzar "
+                            f"el objetivo."
+                        )
+                else:
+                    # Activar la búsqueda de ganancia mínima.
+                    posicion["buscar_ganancia_minima"] = True
+
+                    guardar_posicion()
+
+                    enviar_mensaje_telegram(
+                        f"🔄 BÚSQUEDA DE GANANCIA MÍNIMA\n"
+                        f"Símbolo: {symbol}\n"
+                        f"Precio actual: {precio:.8f}\n"
+                        f"Precio objetivo: "
+                        f"{posicion['take_profit']:.8f}\n"
+                        f"Se ignoran MA20 y RSI hasta alcanzar "
+                        f"el objetivo."
+                    )
             # ==========================================
             # TIME STOP DE 24 HORAS
             # ==========================================
@@ -2053,7 +2149,7 @@ def vender(symbol, precio,perdida):
             remove_symbol(symbol)
             
             with symbols_lock:
-                ma20_memoria.pop(symbol, None)
+                ma_memoria.pop(symbol, None)
 
             enviar_mensaje_telegram(
                 f"===VENTA REALIZADA===\n"
@@ -2099,7 +2195,7 @@ def vender(symbol, precio,perdida):
 
 def condicion_venta_ma20(symbol, precio):
 
-    ma20 = obtener_ma20(symbol)
+    ma20 = obtener_ma(symbol)
     _, rsi_actual = obtener_rsi(symbol)
 
     if ma20 is None or rsi_actual is None:
@@ -2362,7 +2458,7 @@ def procesar(msg):
         
         # Solo actualiza la MA20 si el símbolo está comprado
         if symbol in posiciones:
-            actualizar_ma20(symbol)
+            actualizar_ma(symbol)
                 
         
     except Exception as e:
