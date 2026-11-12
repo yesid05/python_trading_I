@@ -34,7 +34,8 @@ TIEMPO_MAXIMO_ENTRADA = 4*60   # 10minutos
 TIEMPO_MAXIMO_POSICION = 24 * 60 * 60
 
 USD = "USDC"
-TAKE_PROFIT_PCT = 0.001
+TAKE_PROFIT_MIN_PCT = 0.001   # 0.1%
+TAKE_PROFIT_MAX_PCT = 0.01    # 1%
 MAX_POSICIONES = 1
 
 RSI_PERIODO = 10
@@ -55,7 +56,7 @@ ARCHIVO_POSICION = "posicion_actual.json"
 # CONTROL DE GANANCIA DIARIA
 # ==========================================================
 
-GANANCIA_DIARIA_OBJETIVO = 0.05       # 1%
+GANANCIA_DIARIA_OBJETIVO = 0.02       # 1%
 HORA_INICIO_DIA = 19                  # 19:00 Colombia
 ARCHIVO_RESULTADO_DIARIO = "resultado_diario.json"
 
@@ -1893,7 +1894,8 @@ def comprar(symbol):
             "cantidad_vendible": cantidad_vendible,
             "capital_invertido": capital_invertido,
             "capital_disponible": usdc,
-            "take_profit": take_profit(capital_gastado=capital_invertido,cantidad_vendible=float(cantidad_vendible)),
+            "take_profit_minimo": take_profit(capital_gastado=capital_invertido,cantidad_vendible=float(cantidad_vendible)),
+            "take_profit_maximo": take_profit(capital_gastado=capital_invertido,cantidad_vendible=float(cantidad_vendible),ganancia=TAKE_PROFIT_MAX_PCT),
             "stop_loss": stop_loss(precio_actual=precio),
             "fecha_compra": int(time.time() * 1000),
             "dia_operacion": obtener_dia_trading(),
@@ -1952,72 +1954,38 @@ def vender(symbol, precio,perdida):
 
             posicion = posiciones[symbol]
             
+            # ==========================================
+            # STOP LOSS POR PRECIO
+            # ==========================================
+
+            if precio <= posicion["stop_loss"] and perdida:
+
+                print("Vender por Stop Loss")
+
+                venta_realizada = True
+
+            # ==========================================
+            # TIME STOP DE 24 HORAS
+            # ==========================================
+            # ==========================================
             
-            # ==========================================
-            # TAKE PROFIT
-            # ==========================================
-            """
-            if precio >= posicion["take_profit"]:
-                
-                precio_promedio = estimar_precio_promedio_venta(
-                    symbol,
-                    float(posicion["cantidad_vendible"])
+            elif tiempo_maximo_posicion_alcanzado(symbol):
+
+                print(
+                    f"⏰ Vender {symbol} por superar "
+                    f"las 24 horas"
                 )
 
-                print(precio_promedio)
-
-                if (
-                    precio_promedio
-                    and
-                    precio_promedio["precio_promedio"]
-                    >= posicion["take_profit"]
-                    and
-                    precio_promedio["liquidez_completa"]
-                ):
-
-                    print("Vender por Take Profit")
-
-                    venta_realizada = True
-            """
-            buscar_ganancia = posicion.get(
-                "buscar_ganancia_minima",
-                False
-            )
-            
-            if buscar_ganancia:
-
-                if precio >= posicion["take_profit"]:
+                venta_realizada = True
+                
+            else:
+                
+                # ==========================================
+                # TAKE PROFIT MÁXIMO
+                # ==========================================
+                
+                if precio >= posicion["take_profit_maximo"]:
                     
-                    precio_promedio = estimar_precio_promedio_venta(
-                    symbol,
-                    float(posicion["cantidad_vendible"])
-                )
-
-                    print(precio_promedio)
-
-                    if (
-                        precio_promedio
-                        and
-                        precio_promedio["precio_promedio"]
-                        >= posicion["take_profit"]
-                        and
-                        precio_promedio["liquidez_completa"]
-                    ):
-                        print(
-                            f"✅ Vender {symbol} por ganancia mínima. "
-                            f"Precio: {precio:.8f} | "
-                            f"Objetivo: "
-                            f"{posicion['take_profit']:.8f}"
-                        )
-
-                        venta_realizada = True
-
-                # No evaluar MA20 ni RSI en esta etapa.
-            
-            elif condicion_venta_ma20(symbol, precio) and buscar_ganancia == False:
-                
-                if precio >= posicion["take_profit"]:
-                
                     precio_promedio = estimar_precio_promedio_venta(
                         symbol,
                         float(posicion["cantidad_vendible"])
@@ -2029,15 +1997,89 @@ def vender(symbol, precio,perdida):
                         precio_promedio
                         and
                         precio_promedio["precio_promedio"]
-                        >= posicion["take_profit"]
+                        >= posicion["take_profit_maximo"]
                         and
                         precio_promedio["liquidez_completa"]
                     ):
 
-                        print("Vender por Take Profit")
+                        print("Vender por Take Profit Máximo")
 
                         venta_realizada = True
+                
+                buscar_ganancia = posicion.get(
+                    "buscar_ganancia_minima",
+                    False
+                )
+                
+                if buscar_ganancia:
+
+                    if precio >= posicion["take_profit_minimo"]:
                         
+                        precio_promedio = estimar_precio_promedio_venta(
+                        symbol,
+                        float(posicion["cantidad_vendible"])
+                    )
+
+                        print(precio_promedio)
+
+                        if (
+                            precio_promedio
+                            and
+                            precio_promedio["precio_promedio"]
+                            >= posicion["take_profit_minimo"]
+                            and
+                            precio_promedio["liquidez_completa"]
+                        ):
+                            print(
+                                f"✅ Vender {symbol} por ganancia mínima. "
+                                f"Precio: {precio:.8f} | "
+                                f"Objetivo: "
+                                f"{posicion['take_profit_minimo']:.8f}"
+                            )
+
+                            venta_realizada = True
+
+                    # No evaluar MA20 ni RSI en esta etapa.
+                
+                elif condicion_venta_ma(symbol, precio) and buscar_ganancia == False:
+                    
+                    if precio >= posicion["take_profit_minimo"]:
+                    
+                        precio_promedio = estimar_precio_promedio_venta(
+                            symbol,
+                            float(posicion["cantidad_vendible"])
+                        )
+
+                        print(precio_promedio)
+
+                        if (
+                            precio_promedio
+                            and
+                            precio_promedio["precio_promedio"]
+                            >= posicion["take_profit_minimo"]
+                            and
+                            precio_promedio["liquidez_completa"]
+                        ):
+
+                            print("Vender por Take Profit Mínimo")
+
+                            venta_realizada = True
+                            
+                        else:
+                            # Activar la búsqueda de ganancia mínima.
+                            posicion["buscar_ganancia_minima"] = True
+
+                            guardar_posicion()
+
+                            enviar_mensaje_telegram(
+                                f"🔄 BÚSQUEDA DE GANANCIA MÍNIMA\n"
+                                f"Símbolo: {symbol}\n"
+                                f"Precio actual: {precio:.8f}\n"
+                                f"Precio objetivo: "
+                                f"{posicion['take_profit_minimo']:.8f}\n"
+                                f"Se ignoran MA20 y RSI hasta alcanzar "
+                                f"el objetivo."
+                            )
                     else:
                         # Activar la búsqueda de ganancia mínima.
                         posicion["buscar_ganancia_minima"] = True
@@ -2049,48 +2091,11 @@ def vender(symbol, precio,perdida):
                             f"Símbolo: {symbol}\n"
                             f"Precio actual: {precio:.8f}\n"
                             f"Precio objetivo: "
-                            f"{posicion['take_profit']:.8f}\n"
+                            f"{posicion['take_profit_minimo']:.8f}\n"
                             f"Se ignoran MA20 y RSI hasta alcanzar "
                             f"el objetivo."
                         )
-                else:
-                    # Activar la búsqueda de ganancia mínima.
-                    posicion["buscar_ganancia_minima"] = True
-
-                    guardar_posicion()
-
-                    enviar_mensaje_telegram(
-                        f"🔄 BÚSQUEDA DE GANANCIA MÍNIMA\n"
-                        f"Símbolo: {symbol}\n"
-                        f"Precio actual: {precio:.8f}\n"
-                        f"Precio objetivo: "
-                        f"{posicion['take_profit']:.8f}\n"
-                        f"Se ignoran MA20 y RSI hasta alcanzar "
-                        f"el objetivo."
-                    )
-            # ==========================================
-            # TIME STOP DE 24 HORAS
-            # ==========================================
-
-            elif tiempo_maximo_posicion_alcanzado(symbol):
-
-                print(
-                    f"⏰ Vender {symbol} por superar "
-                    f"las 24 horas"
-                )
-
-                venta_realizada = True
-                
-            # ==========================================
-            # STOP LOSS POR PRECIO
-            # ==========================================
-
-            elif precio <= posicion["stop_loss"] and perdida:
-
-                print("Vender por Stop Loss")
-
-                venta_realizada = True
-                
+                    
         if venta_realizada:
 
             global usdc
@@ -2193,16 +2198,16 @@ def vender(symbol, precio,perdida):
 
         return False
 
-def condicion_venta_ma20(symbol, precio):
+def condicion_venta_ma(symbol, precio):
 
-    ma20 = obtener_ma(symbol)
+    ma = obtener_ma(symbol)
     _, rsi_actual = obtener_rsi(symbol)
 
-    if ma20 is None or rsi_actual is None:
+    if ma is None or rsi_actual is None:
         return False
 
     return (
-        precio < ma20
+        precio < ma
         and rsi_actual < 70
     )
 
