@@ -100,6 +100,22 @@ colaMsg = Queue()
 client = Client(API_KEY, API_SECRET)
 client.API_URL = "https://demo-api.binance.com/api"
 
+def obtener_balance_referencia():
+    global resultado_diario
+    global usdc
+    try:
+        balance = resultado_diario.get("balance_inicial")
+        
+        if balance is not None and float(balance) > 0:
+            return float(balance)
+        
+        return float(usdc)
+    
+    except Exception as e:
+        print(f"Error obteniendo balance de referencia: {e}"
+    )
+    return float(usdc)
+
 def obtener_dia_trading():
     """
     Devuelve el día de trading actual.
@@ -935,6 +951,11 @@ def obtener_top20_monedas():
         return []
 
     monedas = []
+    
+    # ==========================================
+    # BALANCE DE REFERENCIA
+    # ==========================================
+    balance = obtener_balance_referencia()
 
     for t in tickers:
         try:
@@ -954,13 +975,35 @@ def obtener_top20_monedas():
 
             # Elimina monedas prácticamente planas
             price_change = float(t["priceChangePercent"])
-            if price_change < 1:
+            if price_change < 5:
+                continue
+                
+            
+            # Precio actual
+            precio = float(t["lastPrice"])
+            if precio <= 0:
+                continue
+            
+            
+            # Cantidad comprable
+            cantidad_comprable = balance / precio
+            
+            # Descontar una comisión estimada de compra
+            cantidad_neta = (
+                cantidad_comprable * (1 - 0.001)
+            )
+            
+            
+            # Filtro: mas de 100 unidades
+            if cantidad_neta <= 100:
                 continue
             
             monedas.append({
                 "symbol": symbol,
                 "change": price_change,
-                "volume": quote_volume
+                "volume": quote_volume,
+                "price": precio,
+                "cantidad_comprable": cantidad_neta
             })
 
         except KeyError as e:
