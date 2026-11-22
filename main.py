@@ -66,7 +66,7 @@ ZONA_COLOMBIA = ZoneInfo("America/Bogota")
 
 RVOL = 1.20
 
-DEMO = False
+DEMO = True
 
 resultado_diario = {}
 
