@@ -56,7 +56,7 @@ ARCHIVO_POSICION = "posicion_actual.json"
 # CONTROL DE GANANCIA DIARIA
 # ==========================================================
 
-GANANCIA_DIARIA_OBJETIVO = 0.02       # 1%
+GANANCIA_DIARIA_OBJETIVO = 0.01       # 1%
 HORA_INICIO_DIA = 19                  # 19:00 Colombia
 ARCHIVO_RESULTADO_DIARIO = "resultado_diario.json"
 
@@ -65,6 +65,8 @@ from zoneinfo import ZoneInfo
 ZONA_COLOMBIA = ZoneInfo("America/Bogota")
 
 RVOL = 1.20
+
+DEMO = False
 
 resultado_diario = {}
 
@@ -100,6 +102,24 @@ colaMsg = Queue()
 client = Client(API_KEY, API_SECRET)
 client.API_URL = "https://demo-api.binance.com/api"
 
+def imprimir(*mensajes, sep=" ", end="\n"):
+    """
+    Función centralizada para todos los mensajes
+    de consola del bot.
+    """
+    try:
+        
+        if DEMO:
+            print(
+                *mensajes,
+                sep=sep,
+                end=end,
+                flush=True
+            )
+
+    except Exception as e:
+        print(f"Error en imprimir(): {e}")
+
 def obtener_balance_referencia():
     global resultado_diario
     global usdc
@@ -112,8 +132,7 @@ def obtener_balance_referencia():
         return float(usdc)
     
     except Exception as e:
-        print(f"Error obteniendo balance de referencia: {e}"
-    )
+        imprimir(f"Error obteniendo balance de referencia: {e}")
     return float(usdc)
 
 def obtener_dia_trading():
@@ -157,16 +176,16 @@ def actualizar_dia_trading():
     # Si hay posición abierta, NO cambiamos todavía.
     if posiciones:
 
-        print(
+        imprimir(
             f"⏳ Nuevo día detectado, pero existe "
             f"una posición abierta."
         )
 
-        print(
+        imprimir(
             f"Día anterior: {dia_guardado}"
         )
 
-        print(
+        imprimir(
             f"Nuevo día: {dia_actual}"
         )
 
@@ -175,7 +194,7 @@ def actualizar_dia_trading():
     # No hay posición abierta.
     # Podemos comenzar el nuevo día.
 
-    print(
+    imprimir(
         f"🌅 Comenzando nuevo día de trading: "
         f"{dia_actual}"
     )
@@ -201,16 +220,16 @@ def crear_nuevo_dia(dia):
 
     guardar_resultado_diario()
 
-    print(
+    imprimir(
         f"🆕 Nuevo día de trading: {dia}"
     )
 
-    print(
+    imprimir(
         f"💰 Balance inicial: "
         f"{balance_actual:.8f} USDC"
     )
 
-    print(
+    imprimir(
         f"🎯 Objetivo: "
         f"{balance_actual * GANANCIA_DIARIA_OBJETIVO:.8f} USDC"
     )
@@ -249,14 +268,14 @@ def guardar_resultado_diario():
             ARCHIVO_RESULTADO_DIARIO
         )
 
-        print(
+        imprimir(
             f"💾 Resultado diario guardado en "
             f"{ARCHIVO_RESULTADO_DIARIO}"
         )
 
     except Exception as e:
 
-        print(
+        imprimir(
             f"❌ Error guardando resultado diario: {e}"
         )
 
@@ -276,7 +295,7 @@ def cargar_resultado_diario():
             ARCHIVO_RESULTADO_DIARIO
         ):
 
-            print(
+            imprimir(
                 "ℹ️ No existe resultado diario."
             )
 
@@ -296,7 +315,7 @@ def cargar_resultado_diario():
 
         if dia_guardado != dia_actual:
 
-            print(
+            imprimir(
                 f"🔄 Nuevo día de trading.\n"
                 f"Anterior: {dia_guardado}\n"
                 f"Actual: {dia_actual}"
@@ -308,11 +327,11 @@ def cargar_resultado_diario():
 
         resultado_diario = datos
 
-        print(
+        imprimir(
             "♻️ Resultado diario restaurado:"
         )
 
-        print(
+        imprimir(
             resultado_diario
         )
         
@@ -347,7 +366,7 @@ def cargar_resultado_diario():
 
     except json.JSONDecodeError as e:
 
-        print(
+        imprimir(
             f"❌ Archivo resultado diario corrupto: {e}"
         )
 
@@ -359,7 +378,7 @@ def cargar_resultado_diario():
 
     except Exception as e:
 
-        print(
+        imprimir(
             f"❌ Error cargando resultado diario: {e}"
         )
 
@@ -401,12 +420,12 @@ def registrar_ganancia_diaria(
         # en que se abrió la operación.
         if dia_operacion != resultado_diario.get("dia"):
 
-            print(
+            imprimir(
                 f"ℹ️ Ganancia de operación perteneciente "
                 f"al día {dia_operacion}."
             )
 
-            print(
+            imprimir(
                 f"ℹ️ Día actualmente activo: "
                 f"{resultado_diario.get('dia')}"
             )
@@ -457,7 +476,7 @@ def registrar_ganancia_diaria(
 
         guardar_resultado_diario()
 
-        print(
+        imprimir(
             f"📊 Resultado diario\n"
             f"Ganancia: "
             f"{resultado_diario['ganancia_realizada']:.8f} USDC\n"
@@ -480,7 +499,7 @@ def registrar_ganancia_diaria(
 
     except Exception as e:
 
-        print(
+        imprimir(
             f"❌ Error registrando ganancia diaria: {e}"
         )
 
@@ -522,7 +541,7 @@ def notificar_objetivo_diario_alcanzado():
 
     except Exception as e:
 
-        print(
+        imprimir(
             f"❌ Error notificando objetivo diario: {e}"
         )
 
@@ -546,24 +565,24 @@ def esperar_hasta_siguiente_intervalo(intervalo_minutos):
         if segundos_restantes <= 0:
             segundos_restantes += intervalo_minutos * 60
 
-        print(f"Esperando {segundos_restantes:.2f} segundos...")
+        imprimir(f"Esperando {segundos_restantes:.2f} segundos...")
 
         time.sleep(segundos_restantes + 1)
 
     except TypeError as e:
-        print(f"❌ Error de tipo: {e}")
+        imprimir(f"❌ Error de tipo: {e}")
 
     except ValueError as e:
-        print(f"❌ Valor inválido: {e}")
+        imprimir(f"❌ Valor inválido: {e}")
 
     except OverflowError as e:
-        print(f"❌ El intervalo es demasiado grande: {e}")
+        imprimir(f"❌ El intervalo es demasiado grande: {e}")
 
     except KeyboardInterrupt:
-        print("\n❌ Espera interrumpida por el usuario.")
+        imprimir("\n❌ Espera interrumpida por el usuario.")
 
     except Exception as e:
-        print(f"❌ Error inesperado en esperar_hasta_siguiente_intervalo({intervalo_minutos}): {e}")
+        imprimir(f"❌ Error inesperado en esperar_hasta_siguiente_intervalo({intervalo_minutos}): {e}")
         enviar_mensaje_telegram(f"Error inesperado en esperar_hasta_siguiente_intervalo({intervalo_minutos}): {e}")
         
 def guardar_posicion():
@@ -605,7 +624,7 @@ def guardar_posicion():
                 ARCHIVO_POSICION
             )
 
-            print(
+            imprimir(
                 f"💾 No hay posiciones. "
                 f"Archivo {ARCHIVO_POSICION} vacío."
             )
@@ -646,14 +665,14 @@ def guardar_posicion():
             ARCHIVO_POSICION
         )
 
-        print(
+        imprimir(
             f"💾 Posición guardada en "
             f"{ARCHIVO_POSICION}"
         )
 
     except Exception as e:
 
-        print(
+        imprimir(
             f"❌ Error guardando posición: {e}"
         )
 
@@ -668,7 +687,7 @@ def cargar_posicion():
 
         if not os.path.exists(ARCHIVO_POSICION):
 
-            print(
+            imprimir(
                 "ℹ️ No existe posición persistida."
             )
 
@@ -691,7 +710,7 @@ def cargar_posicion():
             posicion["fecha_compra"] / 1000
         )
 
-        print(fecha)
+        imprimir(fecha)
         Y si quieres saber cuánto tiempo lleva abierta:
         tiempo_abierta = (
             int(time.time() * 1000)
@@ -701,7 +720,7 @@ def cargar_posicion():
 
         if not symbol or not posicion:
 
-            print(
+            imprimir(
                 "⚠️ Archivo de posición vacío o inválido."
             )
 
@@ -714,11 +733,11 @@ def cargar_posicion():
         with symbols_lock:
             posiciones_abiertas.add(symbol)
 
-        print(
+        imprimir(
             f"♻️ Posición restaurada: {symbol}"
         )
 
-        print(
+        imprimir(
             posiciones[symbol]
         )
 
@@ -732,7 +751,7 @@ def cargar_posicion():
 
     except json.JSONDecodeError as e:
 
-        print(
+        imprimir(
             f"❌ Archivo de posición corrupto: {e}"
         )
 
@@ -744,7 +763,7 @@ def cargar_posicion():
 
     except Exception as e:
 
-        print(
+        imprimir(
             f"❌ Error cargando posición: {e}"
         )
 
@@ -783,21 +802,21 @@ def actualizar_exchange_info():
                 simbolos.add(s["symbol"])
                 informacion[s["symbol"]] = s
             except BinanceAPIException as e:
-                print("❌ Error de la API de Binance")
-                print(f"Código: {e.code}")
-                print(f"Mensaje: {e.message}")
+                imprimir("❌ Error de la API de Binance")
+                imprimir(f"Código: {e.code}")
+                imprimir(f"Mensaje: {e.message}")
                 
                 enviar_mensaje_telegram(f"Error de la API de Binance\nCódigo {e.code}\nMensaje {e.message}")
                 
                 continue
             except BinanceRequestException as e:
-                print(f"❌ Error de conexión con Binance: Symbol {s} Mensaje {e}")
+                imprimir(f"❌ Error de conexión con Binance: Symbol {s} Mensaje {e}")
             
                 enviar_mensaje_telegram(f"Error de conexión con Binance: Symbol {s} Mensaje {e}")
                 
                 continue
             except (KeyError, TypeError) as e:
-                print(f"❌ Error de datos: Symbol {s} Mensaje {e}")
+                imprimir(f"❌ Error de datos: Symbol {s} Mensaje {e}")
             
                 enviar_mensaje_telegram(f"Error de datos: Symbol {s} Mensaje {e}")
                 
@@ -808,10 +827,10 @@ def actualizar_exchange_info():
         INFO_SIMBOLOS = informacion
         ultimo_refresh = time.time()
 
-        print(f"✅ Exchange info actualizado: {len(simbolos)} símbolos")
+        imprimir(f"✅ Exchange info actualizado: {len(simbolos)} símbolos")
 
     except Exception as e:
-        print(f"❌ Error inesperado en actualizar_exchange_info(): {e}")
+        imprimir(f"❌ Error inesperado en actualizar_exchange_info(): {e}")
         
         enviar_mensaje_telegram(f"Error inesperado en actualizar_exchange_info(): {e}")
 
@@ -825,7 +844,7 @@ def cargar_velas_iniciales(symbols):
             )
 
             if not klines:                
-                print(f"⚠️ Error Binance no devolvió velas para {symbol}")
+                imprimir(f"⚠️ Error Binance no devolvió velas para {symbol}")
                 
                 enviar_mensaje_telegram(f"Error Binance no devolvió velas para {symbol}")
                 
@@ -835,7 +854,7 @@ def cargar_velas_iniciales(symbols):
             klines.pop()
 
             if len(klines) < VELAS_MEMORIA:                
-                print(f"⚠️ Error No hay suficientes velas para {symbol}")
+                imprimir(f"⚠️ Error No hay suficientes velas para {symbol}")
                 
                 enviar_mensaje_telegram(f"Error No hay suficientes velas para {symbol}")
                 
@@ -862,30 +881,30 @@ def cargar_velas_iniciales(symbols):
             inicializar_rsi(symbol)
 
         except BinanceAPIException as e:
-            print("❌ Error de la API de Binance")
-            print(f"Código: {e.code}")
-            print(f"Mensaje: {e.message}")
+            imprimir("❌ Error de la API de Binance")
+            imprimir(f"Código: {e.code}")
+            imprimir(f"Mensaje: {e.message}")
             
             enviar_mensaje_telegram(f"Error de la API de Binance\nCódigo {e.code}\nMensaje {e.message}")
             
             continue
 
         except BinanceRequestException as e:
-            print(f"❌ Error de conexión con Binance: Symbol {symbol} Mensaje {e}")
+            imprimir(f"❌ Error de conexión con Binance: Symbol {symbol} Mensaje {e}")
             
             enviar_mensaje_telegram(f"Error de conexión con Binance: Symbol {symbol} Mensaje {e}")
             
             continue
 
         except (ValueError, TypeError, IndexError) as e:
-            print(f"❌ Error de datos: Symbol {symbol} Mensaje {e}")
+            imprimir(f"❌ Error de datos: Symbol {symbol} Mensaje {e}")
             
             enviar_mensaje_telegram(f"Error de datos: Symbol {symbol} Mensaje {e}")
             
             continue
 
         except Exception as e:
-            print(f"❌ Error inesperado en cargar_velas_iniciales({symbol}): {e}")
+            imprimir(f"❌ Error inesperado en cargar_velas_iniciales({symbol}): {e}")
             
             enviar_mensaje_telegram(f"Error inesperado en cargar_velas_iniciales({symbol}): {e}")
             
@@ -899,7 +918,7 @@ def actualizar_vela(symbol, kline):
         for campo in campos_requeridos:
             if campo not in kline:
                 
-                print(f"❌ Kline inválida para {symbol}: falta '{campo}'")
+                imprimir(f"❌ Kline inválida para {symbol}: falta '{campo}'")
                 
                 enviar_mensaje_telegram(f"Kline inválida para {symbol}: falta '{campo}'")
                 
@@ -917,7 +936,7 @@ def actualizar_vela(symbol, kline):
             }
         except (TypeError, ValueError) as e:
             
-            print(f"❌ Datos numéricos inválidos para {symbol}: {e}")
+            imprimir(f"❌ Datos numéricos inválidos para {symbol}: {e}")
             
             enviar_mensaje_telegram(f"Datos numéricos inválidos para {symbol}: {e}")
             
@@ -927,7 +946,7 @@ def actualizar_vela(symbol, kline):
         with symbols_lock:
             if symbol not in velas_memoria:
                 
-                print(f"❌ Símbolo no encontrado en velas_memoria: {symbol}")
+                imprimir(f"❌ Símbolo no encontrado en velas_memoria: {symbol}")
                 
                 enviar_mensaje_telegram(f"Símbolo no encontrado en velas_memoria: {symbol}")
                 
@@ -936,7 +955,7 @@ def actualizar_vela(symbol, kline):
             velas_memoria[symbol].append(vela)
 
     except Exception as e:
-        print(f"❌ Error inesperado en actualizar_vela({symbol}): {e}")
+        imprimir(f"❌ Error inesperado en actualizar_vela({symbol}): {e}")
         enviar_mensaje_telegram(f"Error inesperado en actualizar_vela({symbol}): {e}")
 
 def obtener_top20_monedas():
@@ -944,7 +963,7 @@ def obtener_top20_monedas():
         tickers = client.get_ticker()
     except Exception as e:
         
-        print(f"❌ Error obteniendo tickers: {e}")
+        imprimir(f"❌ Error obteniendo tickers: {e}")
         
         enviar_mensaje_telegram(f"Error obteniendo tickers: {e}")
         
@@ -1008,7 +1027,7 @@ def obtener_top20_monedas():
 
         except KeyError as e:
             
-            print(f"❌ Ticker con campo faltante: {e}. Ticker: {t}")
+            imprimir(f"❌ Ticker con campo faltante: {e}. Ticker: {t}")
             
             enviar_mensaje_telegram(f"Ticker con campo faltante: {e}. Ticker: {t}")
             
@@ -1016,7 +1035,7 @@ def obtener_top20_monedas():
 
         except (TypeError, ValueError) as e:
             
-            print(f"❌ Ticker con datos inválidos: {e}. Ticker: {t}")
+            imprimir(f"❌ Ticker con datos inválidos: {e}. Ticker: {t}")
             
             enviar_mensaje_telegram(f"Ticker con datos inválidos: {e}. Ticker: {t}")
             
@@ -1024,7 +1043,7 @@ def obtener_top20_monedas():
 
         except Exception as e:
             
-            print(f"❌ Error procesando ticker {t}: {e}")
+            imprimir(f"❌ Error procesando ticker {t}: {e}")
             
             enviar_mensaje_telegram(f"Error procesando ticker {t}: {e}")
             
@@ -1047,7 +1066,8 @@ def actualizar_top20():
             imprimir("No se pudo obtener el TOP 20 de monedas.")
             return
 
-        imprimir(monedas)
+        for moneda in monedas:
+            imprimir(moneda)
 
         nuevo_top20 = {
             moneda["symbol"]
@@ -1075,12 +1095,12 @@ def actualizar_top20():
             restart_socket()
 
     except KeyError as e:
-        print(f"❌ Error: falta una clave esperada en los datos: {e}")
+        imprimir(f"❌ Error: falta una clave esperada en los datos: {e}")
         
         enviar_mensaje_telegram(f"Error: falta una clave esperada en los datos: {e}")
 
     except Exception as e:
-        print(f"❌ Error inesperado en actualizar_top20(): {e}")
+        imprimir(f"❌ Error inesperado en actualizar_top20(): {e}")
         
         enviar_mensaje_telegram(f"Error inesperado en actualizar_top20(): {e}")
 
@@ -1202,7 +1222,7 @@ def inicializar_rsi(symbol):
 
             rsi_estado[symbol] = estado
 
-        print(
+        imprimir(
             f"📊 {symbol} RSI inicializado: "
             f"{estado['rsi_actual']:.2f}"
         )
@@ -1211,7 +1231,7 @@ def inicializar_rsi(symbol):
 
     except Exception as e:
 
-        print(
+        imprimir(
             f"❌ Error inicializando RSI "
             f"{symbol}: {e}"
         )
@@ -1316,7 +1336,7 @@ def actualizar_rsi(symbol):
 
             rsi_estado[symbol] = nuevo_estado
 
-        print(
+        imprimir(
             f"📊 {symbol} "
             f"RSI anterior: "
             f"{nuevo_estado['rsi_anterior']:.2f} | "
@@ -1326,7 +1346,7 @@ def actualizar_rsi(symbol):
 
     except Exception as e:
 
-        print(
+        imprimir(
             f"❌ Error actualizando RSI "
             f"{symbol}: {e}"
         )
@@ -1423,14 +1443,14 @@ def actualizar_ma(symbol):
 
             ma_memoria[symbol] = ma
 
-        print(
+        imprimir(
             f"📈 {symbol} MA: {ma:.8f}"
         )
 
         return True
 
     except Exception as e:
-        print(f"Error actualizando MA20 de {symbol}: {e}")
+        imprimir(f"Error actualizando MA20 de {symbol}: {e}")
         return False
     
 # ==========================================
@@ -1519,7 +1539,7 @@ def calcular_volumen_relativo_rvol(symbol,volume):
         rvol >= RVOL
     )
     
-    print(
+    imprimir(
         f"CALCULAR EL VOLUMEN RELATIVO - RVOL\n"
         f"Symbol {symbol}\n"
         f"Volumen de referencia: {volume}\n"
@@ -1540,7 +1560,7 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         if not rsi_ingreso_de_sobrecompra(symbol):
             return False
 
-        print(
+        imprimir(
             f"✅ RSI confirma salida de sobrecompra: "
             f"{symbol}"
         )
@@ -1559,11 +1579,11 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         # MARUBOZU ALCISTA
         # ==========================================
 
-        #print("Marubozu inicio")
+        #imprimir("Marubozu inicio")
         
         #if marubozu_alcista(symbol, close, volume):
         #    return True
-        #print("Marubozu fin")
+        #imprimir("Marubozu fin")
         # ==========================================
         # ENVOLVENTE ALCISTA
         # ==========================================
@@ -1657,7 +1677,7 @@ def analizar_moneda(symbol,close,open_time,open_price, volume):
         return False
 
     except Exception as e:
-        print("Error:", e.with_traceback())
+        imprimir("Error:", e.with_traceback())
         enviar_mensaje_telegram("App detenida")
         return None
         #pass
@@ -1747,13 +1767,13 @@ def ajustar_quote_order_qty(symbol, cantidad):
 
     precision = info["quoteAssetPrecision"]
 
-    print(f"Precisión {precision}")
+    imprimir(f"Precisión {precision}")
     
     formato = Decimal(
         "1." + "0"*precision
     )
     
-    print(f"Formato {formato}")
+    imprimir(f"Formato {formato}")
 
     cantidad = Decimal(str(cantidad))
 
@@ -1762,7 +1782,7 @@ def ajustar_quote_order_qty(symbol, cantidad):
         rounding=ROUND_DOWN
     )
     
-    print(f"Cantidad {format(cantidad, 'f')}")
+    imprimir(f"Cantidad {format(cantidad, 'f')}")
 
     return format(cantidad, "f")
 
@@ -1791,7 +1811,7 @@ def ajustar_cantidad_stepSize(symbol, cantidad):
                 f"❌ El símbolo '{symbol}' no tiene filtro LOT_SIZE ni MARKET_LOT_SIZE"
             )
 
-        print(f"Filtro {lot_filter}")
+        imprimir(f"Filtro {lot_filter}")
 
         # Obtener parámetros del filtro
         try:
@@ -1799,16 +1819,16 @@ def ajustar_cantidad_stepSize(symbol, cantidad):
             min_qty = Decimal(lot_filter["minQty"])
             max_qty = Decimal(lot_filter["maxQty"])
         except KeyError as e:
-            print(f"❌ El filtro de '{symbol}' no contiene el campo requerido: {e}")
+            imprimir(f"❌ El filtro de '{symbol}' no contiene el campo requerido: {e}")
             enviar_mensaje_telegram(f"El filtro de '{symbol}' no contiene el campo requerido: {e}")
         except InvalidOperation as e:
-            print(f"❌ Los valores de cantidad del símbolo '{symbol}' no son decimales válidos")
+            imprimir(f"❌ Los valores de cantidad del símbolo '{symbol}' no son decimales válidos")
             enviar_mensaje_telegram(f"Los valores de cantidad del símbolo '{symbol}' no son decimales válidos")
         # Convertir cantidad
         try:
             cantidad = Decimal(str(cantidad))
         except (InvalidOperation, ValueError, TypeError) as e:
-            print(f"❌ La cantidad '{cantidad}' no es válida")
+            imprimir(f"❌ La cantidad '{cantidad}' no es válida")
             enviar_mensaje_telegram(f"La cantidad '{cantidad}' no es válida")
 
         # Validar cantidad positiva
@@ -1828,7 +1848,7 @@ def ajustar_cantidad_stepSize(symbol, cantidad):
             rounding=ROUND_DOWN
         )
 
-        print(f"Ajuste {format(cantidad_ajustada, 'f')}")
+        imprimir(f"Ajuste {format(cantidad_ajustada, 'f')}")
 
         # Validar mínimo permitido
         if cantidad_ajustada < min_qty:
@@ -1845,11 +1865,11 @@ def ajustar_cantidad_stepSize(symbol, cantidad):
         return format(cantidad_ajustada, "f")
 
     except (KeyError, ValueError, InvalidOperation) as e:
-        print(f"❌ Error ajustando cantidad para {symbol}: {e}")        
+        imprimir(f"❌ Error ajustando cantidad para {symbol}: {e}")        
         enviar_mensaje_telegram(f"Error ajustando cantidad para {symbol}: {e}")
 
     except Exception as e:
-        print(f"❌ Error inesperado ajustando cantidad ajustar_cantidad_stepSize({symbol}): {e}")        
+        imprimir(f"❌ Error inesperado ajustando cantidad ajustar_cantidad_stepSize({symbol}): {e}")        
         enviar_mensaje_telegram(f"Error inesperado ajustando cantidad ajustar_cantidad_stepSize({symbol}): {e}")
 
 def tiempo_maximo_posicion_alcanzado(symbol):
@@ -1864,7 +1884,7 @@ def tiempo_maximo_posicion_alcanzado(symbol):
         fecha_compra = posicion.get("fecha_compra")
 
         if fecha_compra is None:
-            print(
+            imprimir(
                 f"⚠️ {symbol} no tiene fecha_compra"
             )
             return False
@@ -1875,7 +1895,7 @@ def tiempo_maximo_posicion_alcanzado(symbol):
 
         if tiempo_abierta >= TIEMPO_MAXIMO_POSICION:
 
-            print(
+            imprimir(
                 f"⏰ TIME STOP 24 HORAS: {symbol}\n"
                 f"Tiempo abierta: "
                 f"{tiempo_abierta / 3600:.2f} horas"
@@ -1894,7 +1914,7 @@ def tiempo_maximo_posicion_alcanzado(symbol):
 
     except Exception as e:
 
-        print(
+        imprimir(
             f"❌ Error comprobando tiempo máximo "
             f"de {symbol}: {e}"
         )
@@ -1910,7 +1930,7 @@ def comprar(symbol):
     try:
         # Aquí verificas tu estrategia
         global usdc
-        print(usdc)
+        imprimir(usdc)
         order = client.order_market_buy(
             symbol=symbol,
             quoteOrderQty=ajustar_quote_order_qty(symbol,usdc)
@@ -1951,8 +1971,8 @@ def comprar(symbol):
             f"Precio de compra: {symbol} \n "
         )
         
-        print(order)
-        print(posiciones)
+        imprimir(order)
+        imprimir(posiciones)
         
         # Inicializar MA20 para la moneda comprada
         actualizar_ma(symbol)
@@ -1962,27 +1982,27 @@ def comprar(symbol):
         return True
     
     except BinanceAPIException as e:
-        print("❌ Error de la API de Binance")
-        print(f"Código: {e.code}")
-        print(f"Mensaje: {e.message}")
+        imprimir("❌ Error de la API de Binance")
+        imprimir(f"Código: {e.code}")
+        imprimir(f"Mensaje: {e.message}")
         
         enviar_mensaje_telegram(f"Error de la API de Binance\nCódigo {e.code}\nMensaje {e.message}")
         
         return False
 
     except BinanceOrderException as e:
-        print("❌ Error al crear la orden")
-        print(f"Código: {e.code}")
-        print(f"Mensaje: {e.message}")
+        imprimir("❌ Error al crear la orden")
+        imprimir(f"Código: {e.code}")
+        imprimir(f"Mensaje: {e.message}")
         
         enviar_mensaje_telegram(f"Error al crear la orden\nCódigo {e.code}\nMensaje {e.message}")
         
         return False
 
     except Exception as e:
-        print("❌ Error inesperado")
-        print(f"Tipo: {type(e).__name__}")
-        print(f"Mensaje: {e}")
+        imprimir("❌ Error inesperado")
+        imprimir(f"Tipo: {type(e).__name__}")
+        imprimir(f"Mensaje: {e}")
         
         enviar_mensaje_telegram(f"Error inesperado\nTipo {type(e).__name__}\nMensaje {e}")
         
@@ -2003,7 +2023,7 @@ def vender(symbol, precio,perdida):
 
             if precio <= posicion["stop_loss"] and perdida:
 
-                print("Vender por Stop Loss")
+                imprimir("Vender por Stop Loss")
 
                 venta_realizada = True
 
@@ -2014,7 +2034,7 @@ def vender(symbol, precio,perdida):
             
             elif tiempo_maximo_posicion_alcanzado(symbol):
 
-                print(
+                imprimir(
                     f"⏰ Vender {symbol} por superar "
                     f"las 24 horas"
                 )
@@ -2034,7 +2054,7 @@ def vender(symbol, precio,perdida):
                         float(posicion["cantidad_vendible"])
                     )
 
-                    print(precio_promedio)
+                    imprimir(precio_promedio)
 
                     if (
                         precio_promedio
@@ -2045,7 +2065,7 @@ def vender(symbol, precio,perdida):
                         precio_promedio["liquidez_completa"]
                     ):
 
-                        print("Vender por Take Profit Máximo")
+                        imprimir("Vender por Take Profit Máximo")
 
                         venta_realizada = True
                 
@@ -2063,7 +2083,7 @@ def vender(symbol, precio,perdida):
                         float(posicion["cantidad_vendible"])
                     )
 
-                        print(precio_promedio)
+                        imprimir(precio_promedio)
 
                         if (
                             precio_promedio
@@ -2073,7 +2093,7 @@ def vender(symbol, precio,perdida):
                             and
                             precio_promedio["liquidez_completa"]
                         ):
-                            print(
+                            imprimir(
                                 f"✅ Vender {symbol} por ganancia mínima. "
                                 f"Precio: {precio:.8f} | "
                                 f"Objetivo: "
@@ -2093,7 +2113,7 @@ def vender(symbol, precio,perdida):
                             float(posicion["cantidad_vendible"])
                         )
 
-                        print(precio_promedio)
+                        imprimir(precio_promedio)
 
                         if (
                             precio_promedio
@@ -2104,7 +2124,7 @@ def vender(symbol, precio,perdida):
                             precio_promedio["liquidez_completa"]
                         ):
 
-                            print("Vender por Take Profit Mínimo")
+                            imprimir("Vender por Take Profit Mínimo")
 
                             venta_realizada = True
                             
@@ -2166,19 +2186,19 @@ def vender(symbol, precio,perdida):
                 "dia_operacion"
             )
 
-            print(order)
+            imprimir(order)
 
-            print(
+            imprimir(
                 f"💰 Capital invertido: "
                 f"{capital_invertido:.8f}"
             )
 
-            print(
+            imprimir(
                 f"💰 USDC recibido: "
                 f"{usdc_neto:.8f}"
             )
 
-            print(
+            imprimir(
                 f"📈 Ganancia operación: "
                 f"{ganancia:.8f} USDC"
             )
@@ -2215,27 +2235,27 @@ def vender(symbol, precio,perdida):
             return venta_realizada
             
     except BinanceAPIException as e:
-        print("❌ Error de la API de Binance")
-        print(f"Código: {e.code}")
-        print(f"Mensaje: {e.message}")
+        imprimir("❌ Error de la API de Binance")
+        imprimir(f"Código: {e.code}")
+        imprimir(f"Mensaje: {e.message}")
         
         enviar_mensaje_telegram(f"Error de la API de Binance\nCódigo {e.code}\nMensaje {e.message}")
         
         return False
 
     except BinanceOrderException as e:
-        print("❌ Error al crear la orden de venta")
-        print(f"Código: {e.code}")
-        print(f"Mensaje: {e.message}")
+        imprimir("❌ Error al crear la orden de venta")
+        imprimir(f"Código: {e.code}")
+        imprimir(f"Mensaje: {e.message}")
         
         enviar_mensaje_telegram(f"Error al crear la orden de venta\nCódigo {e.code}\nMensaje {e.message}")
 
         return False
 
     except Exception as e:
-        print("❌ Error inesperado")
-        print(f"Tipo: {type(e).__name__}")
-        print(f"Mensaje: {e}")
+        imprimir("❌ Error inesperado")
+        imprimir(f"Tipo: {type(e).__name__}")
+        imprimir(f"Mensaje: {e}")
         
         enviar_mensaje_telegram(f"Error inesperado\nTipo {type(e).__name__}\nMensaje {e}")
 
@@ -2271,7 +2291,7 @@ def estimar_precio_promedio_venta(symbol, cantidad):
             )
         except Exception as e:
             
-            print(f"❌ Error obteniendo order book de {symbol}: {e}")
+            imprimir(f"❌ Error obteniendo order book de {symbol}: {e}")
             
             enviar_mensaje_telegram(f"Error obteniendo order book de {symbol}\nMensaje {e}")
             
@@ -2279,7 +2299,7 @@ def estimar_precio_promedio_venta(symbol, cantidad):
 
         # Validar respuesta
         if not book or "bids" not in book:
-            print(f"❌ Order book inválido para {symbol}: {book}")
+            imprimir(f"❌ Order book inválido para {symbol}: {book}")
             
             enviar_mensaje_telegram(f"Order book inválido para {symbol}: {book}")
             
@@ -2294,7 +2314,7 @@ def estimar_precio_promedio_venta(symbol, cantidad):
                 precio = float(precio)
                 volumen = float(volumen)
             except (ValueError, TypeError) as e:
-                print(
+                imprimir(
                     f"❌ Error convirtiendo bid de {symbol}: "
                     f"precio={precio}, volumen={volumen}, error={e}"
                 )
@@ -2346,14 +2366,14 @@ def estimar_precio_promedio_venta(symbol, cantidad):
         }
 
     except ValueError as e:
-        print(f"❌ Cantidad inválida para {symbol}: {e}")
+        imprimir(f"❌ Cantidad inválida para {symbol}: {e}")
         
         enviar_mensaje_telegram(f"Cantidad inválida para {symbol}:\nMensaje {e}")
         
         return None
 
     except Exception as e:
-        print(
+        imprimir(
             f"❌ Error inesperado en "
             f"estimar_precio_promedio_venta({symbol}): {e}"
         )
@@ -2381,9 +2401,9 @@ def restart_socket():
                 try:
                     twm.stop_socket(old_conn)
                 except Exception as e:
-                    print(f"❌ Error al detener el socket anterior:")
-                    print(f"Tipo: {type(e).__name__}")
-                    print(f"Mensaje: {e}")
+                    imprimir(f"❌ Error al detener el socket anterior:")
+                    imprimir(f"Tipo: {type(e).__name__}")
+                    imprimir(f"Mensaje: {e}")
                     
                     enviar_mensaje_telegram(f"Error al detener el socket anterior\nTipo {type(e).__name__}\nMensaje {e}")
 
@@ -2400,16 +2420,16 @@ def restart_socket():
                 )
             except Exception as e:
                 conn_key = None
-                print(f"❌ Error al iniciar el socket:")
-                print(f"Tipo: {type(e).__name__}")
-                print(f"Mensaje: {e}")
+                imprimir(f"❌ Error al iniciar el socket:")
+                imprimir(f"Tipo: {type(e).__name__}")
+                imprimir(f"Mensaje: {e}")
                 
                 enviar_mensaje_telegram(f"Error al iniciar el socket:\nTipo {type(e).__name__}\nMensaje {e}")
 
         except Exception as e:
-            print(f"❌ Error inesperado en restart_socket():")
-            print(f"Tipo: {type(e).__name__}")
-            print(f"Mensaje: {e}")
+            imprimir(f"❌ Error inesperado en restart_socket():")
+            imprimir(f"Tipo: {type(e).__name__}")
+            imprimir(f"Mensaje: {e}")
             
             enviar_mensaje_telegram(f"Error inesperado en restart_socket():\nTipo {type(e).__name__}\nMensaje {e}")
 
@@ -2420,7 +2440,7 @@ def recibir_mensaje(msg):
     ultimo_mensaje_ws = time.time()
     
     if "data" not in msg:
-        print(
+        imprimir(
             "Mensaje websocket no válido:",
             msg
         )
@@ -2450,7 +2470,7 @@ def procesar(msg):
         volume = float(kline["v"])
         
         if symbol in posiciones:
-            print(
+            imprimir(
                 f"{symbol} "
                 f"O:{open_price} "
                 f"H:{high} "
@@ -2458,7 +2478,7 @@ def procesar(msg):
                 f"C:{close} "
                 f"V:{volume}"
             )
-            print(posiciones[symbol])
+            imprimir(posiciones[symbol])
         
         # -----------------------------
         # EVALUAR ENTRADA
@@ -2511,9 +2531,9 @@ def procesar(msg):
         
     except Exception as e:
         
-        print(f"❌ Error inesperado en procesar la vela {symbol}")
-        print(f"Tipo: {type(e).__name__}")
-        print(f"Mensaje: {e}")
+        imprimir(f"❌ Error inesperado en procesar la vela {symbol}")
+        imprimir(f"Tipo: {type(e).__name__}")
+        imprimir(f"Mensaje: {e}")
         
         enviar_mensaje_telegram("Error inesperado en procesar la vela")
     
@@ -2523,11 +2543,6 @@ twm = ThreadedWebsocketManager(
     api_secret=API_SECRET
 )
 twm.start()
-    
-def imprimir(oportunidades):
-    for o in oportunidades:
-        print(o)
-        print("======================")
 
 def enviar_mensaje_telegram(mensaje):
     
@@ -2558,9 +2573,9 @@ def procesar_cola():
             procesar(msg)
 
         except Exception as e:
-            print(f"❌ Error procesando mensaje:")
-            print(f"Tipo: {type(e).__name__}")
-            print(f"Mensaje: {e}")
+            imprimir(f"❌ Error procesando mensaje:")
+            imprimir(f"Tipo: {type(e).__name__}")
+            imprimir(f"Mensaje: {e}")
 
             enviar_mensaje_telegram(
                 f"Error en procesar mensaje:\n{e}"
@@ -2583,7 +2598,7 @@ def watchdog_websocket():
 
             if tiempo_sin_mensaje > 60 * 2:
 
-                print(
+                imprimir(
                     f"⚠️ WebSocket congelado. "
                     f"Sin mensajes durante "
                     f"{tiempo_sin_mensaje:.0f} segundos."
@@ -2599,7 +2614,7 @@ def watchdog_websocket():
 
         except Exception as e:
 
-            print(
+            imprimir(
                 f"❌ Error en watchdog WebSocket: "
                 f"{type(e).__name__}: {e}"
             )
@@ -2635,9 +2650,9 @@ while True:
 
     except Exception as e:
 
-        print(f"❌ Error ciclo principal:")
-        print(f"Tipo: {type(e).__name__}")
-        print(f"Mensaje: {e}")
+        imprimir(f"❌ Error ciclo principal:")
+        imprimir(f"Tipo: {type(e).__name__}")
+        imprimir(f"Mensaje: {e}")
 
         enviar_mensaje_telegram(
             f"Error ciclo principal\n{e}"
