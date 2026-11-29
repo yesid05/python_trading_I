@@ -165,6 +165,9 @@ def obtener_balance_referencia():
         imprimir(f"Error obteniendo balance de referencia: {e}")
     return float(usdc)
 
+def obtener_hora_colombia():
+    return datetime.now(ZONA_COLOMBIA)
+
 def obtener_dia_trading():
     """
     Devuelve el día de trading actual.
@@ -177,7 +180,7 @@ def obtener_dia_trading():
     26/08 19:00 -> día de trading 26/08
     """
 
-    ahora = datetime.now(ZONA_COLOMBIA)
+    ahora = obtener_hora_colombia()
 
     if ahora.hour < HORA_INICIO_DIA:
         ahora = ahora - timedelta(days=1)
@@ -319,6 +322,10 @@ def cargar_resultado_diario():
 
     dia_actual = obtener_dia_trading()
 
+    imprimir(
+        f"Hora Colombia: {obtener_hora_colombia():%Y-%m-%d %H:%M:%S}"
+    )
+    
     try:
 
         if not os.path.exists(
@@ -584,7 +591,7 @@ def esperar_hasta_siguiente_intervalo(intervalo_minutos):
         if intervalo_minutos <= 0:
             raise ValueError("❌ El intervalo debe ser mayor que 0.")
 
-        ahora = datetime.now()
+        ahora = obtener_hora_colombia()
 
         segundos_restantes = (
             (intervalo_minutos - ahora.minute % intervalo_minutos) * 60
