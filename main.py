@@ -66,7 +66,39 @@ ZONA_COLOMBIA = ZoneInfo("America/Bogota")
 
 RVOL = 1.20
 
-DEMO = True
+CONSOLA = config("CONSOLA", cast=bool)
+
+# ==========================================
+# CONTROL DINÁMICO DEL WEBSOCKET
+# ==========================================
+
+TIEMPO_SIN_MENSAJES_CON_POSICION = 60
+
+TIEMPO_SIN_MENSAJES_SIN_POSICION = 360
+
+INTERVALO_REINTENTO = 30
+
+TIEMPO_MINIMO_RESTART = 10
+
+# Administrador WebSocket
+twm = None
+
+# Identificador de la suscripción
+conn_key = None
+
+# Streams actualmente suscritos
+streams_actuales = set()
+
+# Control de reinicios
+ultimo_restart_socket = 0
+ultimo_intento_reconexion = 0
+
+# Control de actividad
+ultimo_mensaje_ws = 0
+inicio_socket = 0
+
+# Identificador de generación de conexión
+socket_generation = 0
 
 resultado_diario = {}
 
@@ -82,8 +114,6 @@ ma_memoria = {}
 
 symbols_lock = Lock()
 socket_lock = Lock()
-
-conn_key = None
 
 posiciones_abiertas = set()
 symbols_socket = set()
@@ -109,7 +139,7 @@ def imprimir(*mensajes, sep=" ", end="\n"):
     """
     try:
         
-        if DEMO:
+        if CONSOLA:
             print(
                 *mensajes,
                 sep=sep,
@@ -1013,8 +1043,8 @@ def obtener_top20_monedas():
             )
             
             
-            # Filtro: mas de 100 unidades
-            if cantidad_neta <= 100:
+            # Filtro: mas de 250 unidades
+            if cantidad_neta <= 250:
                 continue
             
             monedas.append({
@@ -1054,7 +1084,7 @@ def obtener_top20_monedas():
         reverse=True
     )
 
-    return monedas[:20]
+    return monedas[:3]
 
 def actualizar_top20():
     global symbols_socket
@@ -1074,11 +1104,15 @@ def actualizar_top20():
             for moneda in monedas
             if "symbol" in moneda
         }
+        
+        with symbols_lock:
+            posiciones_actuales = posiciones_abiertas.copy()
+            socket_actual = symbols_socket.copy()
 
-        nuevos_symbols = nuevo_top20 | posiciones_abiertas
+        nuevos_symbols = nuevo_top20 | posiciones_actuales
 
-        agregados = nuevos_symbols - symbols_socket
-        eliminados = symbols_socket - nuevos_symbols
+        agregados = nuevos_symbols - socket_actual
+        eliminados = socket_actual - nuevos_symbols
 
         if agregados or eliminados:
 
@@ -1463,6 +1497,91 @@ def obtener_ma(symbol):
         return ma_memoria.get(symbol)
     
 
+def preparar_indicadores_reconexion(symbols):
+
+    imprimir(
+        "🔄 Actualizando historial e indicadores "
+        "después de recuperar WebSocket..."
+    )
+
+    # ==========================================
+    # INVALIDAR INDICADORES ANTERIORES
+    # ==========================================
+
+    with symbols_lock:
+
+        for symbol in symbols:
+
+            rsi_estado.pop(symbol, None)
+            ma_memoria.pop(symbol, None)
+
+    # ==========================================
+    # CARGAR NUEVAMENTE LAS VELAS HISTÓRICAS
+    # ==========================================
+
+    cargar_velas_iniciales(symbols)
+
+    # ==========================================
+    # ACTUALIZAR MA DE POSICIONES ABIERTAS
+    # ==========================================
+
+    with symbols_lock:
+
+        posiciones_actuales = (
+            set(posiciones.keys()) & set(symbols)
+        )
+
+    for symbol in posiciones_actuales:
+
+        actualizar_ma(symbol)
+
+    # ==========================================
+    # VERIFICAR RESULTADOS
+    # ==========================================
+
+    with symbols_lock:
+
+        for symbol in symbols:
+
+            estado = rsi_estado.get(symbol)
+            ma = ma_memoria.get(symbol)
+
+            if estado is not None:
+
+                imprimir(
+                    f"✅ {symbol} RSI recuperado: "
+                    f"{estado['rsi_actual']:.2f}"
+                )
+
+                imprimir(
+                    f"   RSI anterior: "
+                    f"{estado['rsi_anterior']}"
+                )
+
+            else:
+
+                imprimir(
+                    f"⚠️ {symbol} RSI pendiente de inicialización."
+                )
+
+            if symbol in posiciones:
+
+                if ma is not None:
+
+                    imprimir(
+                        f"✅ {symbol} MA recuperada: {ma:.8f}"
+                    )
+
+                else:
+
+                    imprimir(
+                        f"⚠️ {symbol} MA pendiente de inicialización."
+                    )
+
+    imprimir(
+        "✅ Preparación de indicadores finalizada."
+    )
+
 
 def estructura_alcista(symbol, close, volume):
     
@@ -1492,6 +1611,19 @@ def estructura_alcista(symbol, close, volume):
 
     volumen_fuerte_rvol = calcular_volumen_relativo_rvol(symbol,volume)
 
+    imprimir(
+        f"ESTRUCTURA ALCISTA\n"
+        f"MAX 2 {max_2}\n"
+        f"MAX 1: {max_1}\n"
+        f"MAX 2 > MAX 1: {max_2 > max_1}\n"
+        f"MIN 2 {min_2}\n"
+        f"MIN 1: {min_1}\n"
+        f"MIN 2 > MIN 1: {min_2 > min_1}\n"
+        f"Close: {close}\n"
+        f"Maximo: {maximo}\n"
+        f"close > maximo: {close > maximo}"
+    )
+    
     return (
         max_2 > max_1
         and
@@ -2381,75 +2513,283 @@ def estimar_precio_promedio_venta(symbol, cantidad):
         enviar_mensaje_telegram(f"Error inesperado en estimar_precio_promedio_venta({symbol}):\nMensaje {e}")
         
         return None
-  
-def restart_socket():
+
+def restart_socket(force=False):
+
+    global twm
     global conn_key
+    global streams_actuales
+    global ultimo_restart_socket
+    global ultimo_mensaje_ws
+    global inicio_socket
+    global socket_generation
 
     with socket_lock:
+
+        nuevo_twm = None
+
         try:
+
+            # =====================================
+            # OBTENER STREAMS DESEADOS
+            # =====================================
+
             with symbols_lock:
                 symbols = symbols_socket.copy()
-                streams = [
-                    f"{symbol.lower()}@kline_{INTERVAL}"
-                    for symbol in symbols
-                ]
 
-            old_conn = conn_key
+            nuevos_streams = {
+                f"{symbol.lower()}@kline_{INTERVAL}"
+                for symbol in symbols
+            }
 
-            # Detener el socket anterior
-            if old_conn:
-                try:
-                    twm.stop_socket(old_conn)
-                except Exception as e:
-                    imprimir(f"❌ Error al detener el socket anterior:")
-                    imprimir(f"Tipo: {type(e).__name__}")
-                    imprimir(f"Mensaje: {e}")
-                    
-                    enviar_mensaje_telegram(f"Error al detener el socket anterior\nTipo {type(e).__name__}\nMensaje {e}")
+            # =====================================
+            # COMPROBAR SI ES NECESARIO REINICIAR
+            # =====================================
 
-            # Si no hay streams, no iniciar uno nuevo
-            if not streams:
-                conn_key = None
-                return
+            if not force:
 
-            # Crear el nuevo socket
-            try:
-                conn_key = twm.start_multiplex_socket(
-                    callback=recibir_mensaje,
-                    streams=streams
+                if (
+                    twm is not None
+                    and twm.is_alive()
+                    and nuevos_streams == streams_actuales
+                ):
+
+                    imprimir(
+                        "ℹ️ WebSocket sin cambios. "
+                        "Se conserva la conexión."
+                    )
+
+                    return True
+
+            # =====================================
+            # INVALIDAR CALLBACKS ANTERIORES
+            # =====================================
+
+            socket_generation += 1
+
+            generacion_actual = socket_generation
+
+            # =====================================
+            # DETENER ADMINISTRADOR ANTERIOR
+            # =====================================
+
+            old_twm = twm
+
+            twm = None
+            conn_key = None
+            streams_actuales = set()
+
+            if old_twm is not None:
+
+                imprimir(
+                    "🛑 Deteniendo administrador WebSocket anterior..."
                 )
-            except Exception as e:
-                conn_key = None
-                imprimir(f"❌ Error al iniciar el socket:")
-                imprimir(f"Tipo: {type(e).__name__}")
-                imprimir(f"Mensaje: {e}")
-                
-                enviar_mensaje_telegram(f"Error al iniciar el socket:\nTipo {type(e).__name__}\nMensaje {e}")
+
+                try:
+
+                    old_twm.stop()
+
+                    old_twm.join(timeout=15)
+
+                except Exception as e:
+
+                    imprimir(
+                        f"⚠️ Error deteniendo administrador: {e}"
+                    )
+
+                if old_twm.is_alive():
+
+                    imprimir(
+                        "❌ El administrador anterior "
+                        "continúa activo."
+                    )
+
+                    enviar_mensaje_telegram(
+                        "❌ No se pudo detener el administrador "
+                        "WebSocket anterior. No se creará "
+                        "otra conexión para evitar duplicados."
+                    )
+
+                    return False
+
+            # =====================================
+            # COMPROBAR STREAMS
+            # =====================================
+
+            if not nuevos_streams:
+
+                imprimir(
+                    "ℹ️ No existen streams para conectar."
+                )
+
+                return True
+
+            # =====================================
+            # RECUPERAR INDICADORES
+            # =====================================
+
+            if force:
+
+                preparar_indicadores_reconexion(
+                    sorted(symbols)
+                )
+            
+            streams = sorted(nuevos_streams)
+
+            # =====================================
+            # CREAR ADMINISTRADOR NUEVO
+            # =====================================
+
+            imprimir(
+                "🔄 Creando nuevo administrador WebSocket..."
+            )
+
+            nuevo_twm = ThreadedWebsocketManager(
+                api_key=API_KEY,
+                api_secret=API_SECRET
+            )
+
+            nuevo_twm.start()
+
+            twm = nuevo_twm
+
+            # =====================================
+            # CALLBACK PROTEGIDO POR GENERACIÓN
+            # =====================================
+
+            def callback_seguro(msg):
+
+                if generacion_actual != socket_generation:
+                    return
+
+                recibir_mensaje(msg)
+
+            # =====================================
+            # CREAR SUSCRIPCIÓN MULTIPLEX
+            # =====================================
+
+            nueva_conn = twm.start_multiplex_socket(
+                callback=callback_seguro,
+                streams=streams
+            )
+
+            if not nueva_conn:
+
+                raise RuntimeError(
+                    "No se obtuvo un identificador de suscripción."
+                )
+
+            conn_key = nueva_conn
+
+            streams_actuales = nuevos_streams.copy()
+
+            # =====================================
+            # INICIALIZAR CONTROL DE ACTIVIDAD
+            # =====================================
+
+            ultimo_mensaje_ws = 0
+
+            inicio_socket = time.time()
+
+            ultimo_restart_socket = time.time()
+
+            # =====================================
+            # RESULTADO
+            # =====================================
+
+            imprimir(
+                "✅ Suscripción WebSocket solicitada."
+            )
+
+            imprimir(
+                f"📡 Total de streams: {len(streams)}"
+            )
+
+            # =====================================
+            # NOTIFICAR SOLAMENTE RECUPERACIONES
+            # =====================================
+
+            if force:
+
+                enviar_mensaje_telegram(
+                    "🔄 RECUPERACIÓN DE WEBSOCKET\n\n"
+                    "Se ha reconstruido el administrador "
+                    "de conexiones.\n"
+                    f"Streams: {len(streams)}\n"
+                    "Esperando recepción de datos."
+                )
+
+            return True
 
         except Exception as e:
-            imprimir(f"❌ Error inesperado en restart_socket():")
-            imprimir(f"Tipo: {type(e).__name__}")
-            imprimir(f"Mensaje: {e}")
-            
-            enviar_mensaje_telegram(f"Error inesperado en restart_socket():\nTipo {type(e).__name__}\nMensaje {e}")
+
+            imprimir(
+                "❌ Error recuperando WebSocket:"
+            )
+
+            imprimir(
+                f"Tipo: {type(e).__name__}"
+            )
+
+            imprimir(
+                f"Mensaje: {e}"
+            )
+
+            enviar_mensaje_telegram(
+                f"❌ Error recuperando WebSocket:\n"
+                f"{type(e).__name__}: {e}"
+            )
+
+            # Intentar limpiar el administrador fallido
+            if nuevo_twm is not None:
+
+                try:
+
+                    nuevo_twm.stop()
+                    nuevo_twm.join(timeout=10)
+
+                except Exception:
+                    pass
+
+                if not nuevo_twm.is_alive() and twm is nuevo_twm:
+
+                    twm = None
+                    conn_key = None
+                    streams_actuales = set()
+
+            return False
 
 def recibir_mensaje(msg):
-    
+
     global ultimo_mensaje_ws
 
-    ultimo_mensaje_ws = time.time()
-    
-    if "data" not in msg:
+    try:
+
+        if not isinstance(msg, dict):
+            return
+
+        if "data" not in msg:
+            return
+
+        data = msg["data"]
+
+        if not isinstance(data, dict):
+            return
+
+        if "k" not in data:
+            return
+
+        # Actualizar únicamente después de recibir
+        # un mensaje de mercado válido.
+        ultimo_mensaje_ws = time.time()
+
+        colaMsg.put(msg)
+
+    except Exception as e:
+
         imprimir(
-            "Mensaje websocket no válido:",
-            msg
+            f"❌ Error en recibir_mensaje(): {e}"
         )
-        
-        enviar_mensaje_telegram(f"Mensaje websocket no válido: {msg}")
-        
-        return
-    
-    colaMsg.put(msg)
 
 def procesar(msg):
     
@@ -2495,9 +2835,9 @@ def procesar(msg):
                     volume
                 ):
 
-                    actualizar_simbolos(symbol)
 
-                    comprar(symbol)
+                    if comprar(symbol):
+                        actualizar_simbolos(symbol)
         
         # -----------------------------
         # GESTIONAR POSICIÓN
@@ -2537,13 +2877,6 @@ def procesar(msg):
         
         enviar_mensaje_telegram("Error inesperado en procesar la vela")
     
-
-twm = ThreadedWebsocketManager(
-    api_key=API_KEY,
-    api_secret=API_SECRET
-)
-twm.start()
-
 def enviar_mensaje_telegram(mensaje):
     
     url = f"https://api.telegram.org/bot{TOKEN_TELEGRAM}/sendMessage"
@@ -2587,39 +2920,128 @@ def procesar_cola():
 def watchdog_websocket():
 
     global ultimo_mensaje_ws
+    global ultimo_intento_reconexion
 
     while True:
 
         try:
 
+            ahora = time.time()
+
+            # =====================================
+            # COMPROBAR SI EXISTEN STREAMS
+            # =====================================
+
+            with symbols_lock:
+                hay_streams = bool(symbols_socket)
+
+            if not hay_streams:
+                time.sleep(10)
+                continue
+
+            # =====================================
+            # DETERMINAR ÚLTIMA ACTIVIDAD
+            # =====================================
+
+            if ultimo_mensaje_ws > 0:
+
+                referencia = ultimo_mensaje_ws
+
+            else:
+
+                referencia = inicio_socket
+
+            if referencia <= 0:
+                time.sleep(10)
+                continue
+
+            
+            # =====================================
+            # TIEMPO DINÁMICO SEGÚN POSICIONES
+            # =====================================
+
+            with symbols_lock:
+
+                hay_posiciones = bool(posiciones_abiertas)
+
+            if hay_posiciones:
+
+                tiempo_maximo_sin_mensajes = (
+                    TIEMPO_SIN_MENSAJES_CON_POSICION
+                )
+
+            else:
+
+                tiempo_maximo_sin_mensajes = (
+                    TIEMPO_SIN_MENSAJES_SIN_POSICION
+                )
+
+            # =====================================
+            # CALCULAR TIEMPOS
+            # =====================================
+
             tiempo_sin_mensaje = (
-                time.time() - ultimo_mensaje_ws
+                ahora - referencia
             )
 
-            if tiempo_sin_mensaje > 60 * 2:
+            tiempo_desde_intento = (
+                ahora - ultimo_intento_reconexion
+            )
+
+            # =====================================
+            # DETECTAR DESCONEXIÓN
+            # =====================================
+
+            if (
+                tiempo_sin_mensaje > tiempo_maximo_sin_mensajes
+                and
+                tiempo_desde_intento >= INTERVALO_REINTENTO
+            ):
 
                 imprimir(
-                    f"⚠️ WebSocket congelado. "
-                    f"Sin mensajes durante "
+                    f"⚠️ WebSocket sin mensajes durante "
                     f"{tiempo_sin_mensaje:.0f} segundos."
                 )
 
                 enviar_mensaje_telegram(
-                    "⚠️ WebSocket congelado. Reiniciando socket."
+                    "⚠️ PÉRDIDA DE ACTIVIDAD WEBSOCKET\n\n"
+                    f"Tiempo sin mensajes: "
+                    f"{tiempo_sin_mensaje:.0f} segundos.\n"
+                    f"Tiempo máximo permitido: "
+                    f"{tiempo_maximo_sin_mensajes} segundos.\n"
+                    f"Posiciones abiertas: "
+                    f"{hay_posiciones}\n"
+                    "Intentando reconstruir la conexión."
                 )
 
-                restart_socket()
+                ultimo_intento_reconexion = ahora
 
-                ultimo_mensaje_ws = time.time()
+                # Reconstruir el administrador completo
+                resultado = restart_socket(force=True)
+
+                if resultado:
+
+                    imprimir(
+                        "🔄 Administrador reconstruido. "
+                        "Esperando mensajes de Binance."
+                    )
+
+                else:
+
+                    imprimir(
+                        "❌ No fue posible reconstruir "
+                        "el administrador WebSocket."
+                    )
 
         except Exception as e:
 
             imprimir(
-                f"❌ Error en watchdog WebSocket: "
+                f"❌ Error en watchdog: "
                 f"{type(e).__name__}: {e}"
             )
 
         time.sleep(10)
+
 
 Thread(
     target=procesar_cola,
