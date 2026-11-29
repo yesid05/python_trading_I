@@ -10,6 +10,7 @@ from threading import Event
 from threading import Lock
 from threading import Thread
 from telegram import Bot
+from flask import Flask, jsonify
 import requests
 
 import traceback
@@ -131,6 +132,8 @@ colaMsg = Queue()
 
 client = Client(API_KEY, API_SECRET)
 client.API_URL = "https://demo-api.binance.com/api"
+
+app = Flask(__name__)
 
 def imprimir(*mensajes, sep=" ", end="\n"):
     """
@@ -3049,42 +3052,67 @@ def watchdog_websocket():
 
         time.sleep(10)
 
+@app.route("/")
+def home():
+    return jsonify({
+        "status": "activo",
+        "bot": "trading",
+        "modo": "DEMO"
+    })
 
-Thread(
-    target=procesar_cola,
-    daemon=True
-).start()
+@app.route("/health")
+def health():
+    return jsonify({"status": "ok"})
 
-Thread(
-    target=watchdog_websocket,
-    daemon=True
-).start()
+def ejecutar_bot():
 
-cargar_posicion()
-cargar_resultado_diario()
-actualizar_exchange_info()
-actualizar_top20()
+    Thread(
+        target=procesar_cola,
+        daemon=True
+    ).start()
 
-while True:
-    
-    try:
+    Thread(
+        target=watchdog_websocket,
+        daemon=True
+    ).start()
 
-        esperar_hasta_siguiente_intervalo(5)
+    cargar_posicion()
+    cargar_resultado_diario()
+    actualizar_exchange_info()
+    actualizar_top20()
+
+    while True:
         
-        actualizar_dia_trading()
+        try:
 
-        actualizar_exchange_info()
+            esperar_hasta_siguiente_intervalo(5)
+            
+            actualizar_dia_trading()
 
-        actualizar_top20()
+            actualizar_exchange_info()
 
-    except Exception as e:
+            actualizar_top20()
 
-        imprimir(f"❌ Error ciclo principal:")
-        imprimir(f"Tipo: {type(e).__name__}")
-        imprimir(f"Mensaje: {e}")
+        except Exception as e:
 
-        enviar_mensaje_telegram(
-            f"Error ciclo principal\n{e}"
-        )
+            imprimir(f"❌ Error ciclo principal:")
+            imprimir(f"Tipo: {type(e).__name__}")
+            imprimir(f"Mensaje: {e}")
 
-        time.sleep(10)
+            enviar_mensaje_telegram(
+                f"Error ciclo principal\n{e}"
+            )
+
+            time.sleep(10)
+
+if __name__ == "__main__":
+    Thread(
+        target=ejecutar_bot,
+        daemon=True
+    ).start()
+
+    app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 10000)),
+        use_reloader=False
+    )
