@@ -361,6 +361,19 @@ def cargar_resultado_diario():
                 f"Actual: {dia_actual}"
             )
 
+            # Si existe una posición restaurada,
+            # conservamos el registro anterior.
+            if posiciones:
+
+                imprimir(
+                    "⏳ Existe una posición abierta.\n"
+                    "Se conserva el resultado diario anterior."
+                )
+
+                resultado_diario = datos
+
+                return
+            
             crear_nuevo_dia(dia_actual)
 
             return
